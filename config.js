@@ -1,0 +1,2 @@
+// Paste your Supabase details here (see README.txt). Leave empty to run local-only.
+window.RM_CONFIG = { url: "https://supabase.com/dashboard/project/nrinbacmcnuxgvbydysc/sql/e7840e8c-e781-49be-bc8e-4ab5cab79bd8", key: "sb_publishable_WIxp5x_LuxkyPZmBBUFk_w_u9isu35j" };
