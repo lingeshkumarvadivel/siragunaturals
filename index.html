@@ -1,0 +1,261 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Raw Material Tracker</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#0f766e"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="RM Tracker"><link rel="apple-touch-icon" href="icon-192.png"><link rel="icon" href="icon-192.png">
+<style>
+:root{--bg:#f4f6f5;--card:#fff;--fg:#17211e;--mut:#5f6f6a;--line:#dbe2df;--acc:#0f766e;--accfg:#fff;--head:#eaf0ee;--bad:#b42318;--warn:#b45309;--ok:#157347;color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#131a18;--card:#1b2422;--fg:#e6eeeb;--mut:#9bada7;--line:#2c3a37;--acc:#2dd4bf;--accfg:#08201c;--head:#223029;--bad:#f97066;--warn:#fbbf24;--ok:#4ade80;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#131a18;--card:#1b2422;--fg:#e6eeeb;--mut:#9bada7;--line:#2c3a37;--acc:#2dd4bf;--accfg:#08201c;--head:#223029;--bad:#f97066;--warn:#fbbf24;--ok:#4ade80;color-scheme:dark}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.45 ui-sans-serif,system-ui,"Segoe UI",Roboto,sans-serif}
+header{padding:18px 16px 0;max-width:1100px;margin:0 auto}
+h1{font-size:21px;margin:0 0 2px;letter-spacing:-.01em}
+.sub{color:var(--mut);font-size:13px;margin:0 0 12px}
+nav{display:flex;gap:4px;overflow-x:auto;border-bottom:1px solid var(--line)}
+nav button{background:none;border:0;border-bottom:3px solid transparent;color:var(--mut);font:inherit;font-weight:600;padding:9px 12px;white-space:nowrap;cursor:pointer}
+nav button.on{color:var(--acc);border-bottom-color:var(--acc)}
+main{max-width:1100px;margin:0 auto;padding:16px}
+h2{font-size:16px;margin:20px 0 8px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:14px;display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}
+label{display:block;font-size:12px;color:var(--mut);font-weight:600}
+label input{margin-top:4px}
+input,select{width:100%;font:inherit;color:var(--fg);background:var(--card);border:1px solid var(--line);border-radius:6px;padding:7px 8px}
+input:focus,select:focus,button:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
+.scroll{overflow-x:auto;background:var(--card);border:1px solid var(--line);border-radius:8px}
+table{border-collapse:collapse;width:100%;min-width:640px}
+th{background:var(--head);text-align:left;font-size:12.5px;padding:8px;white-space:nowrap}
+td{padding:4px 6px;border-top:1px solid var(--line);vertical-align:middle}
+td input,td select{border-color:transparent;background:transparent;min-width:86px}
+td input:hover,td select:hover{border-color:var(--line)}
+.num,td.c{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap;padding:4px 10px}
+.add{margin-top:10px;background:var(--acc);color:var(--accfg);border:0;border-radius:6px;font:inherit;font-weight:600;padding:8px 14px;cursor:pointer}
+.x{background:none;border:0;color:var(--mut);font-size:16px;cursor:pointer;padding:4px 8px}
+.x:hover{color:var(--bad)}
+.sum{display:flex;gap:10px;flex-wrap:wrap;margin:0 0 12px}
+.sum div{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:8px 14px}
+.sum b{display:block;font-size:19px;font-variant-numeric:tabular-nums}
+.sum span{font-size:12px;color:var(--mut)}
+.empty{color:var(--mut);padding:16px;text-align:center}
+.OK{color:var(--ok)}.Reorder{color:var(--warn)}.Out{color:var(--bad)}
+.note{color:var(--mut);font-size:12.5px;margin-top:10px}
+#alw{position:sticky;top:env(safe-area-inset-top,0px);z-index:5;max-width:1100px;margin:0 auto;padding:0 16px}
+.alert{margin-top:12px;background:var(--card);border:1px solid var(--warn);border-left:5px solid var(--warn);border-radius:8px;padding:10px 14px;font-size:14px}
+nav .bd,nav span{color:var(--warn)}
+h3{font-size:15px;margin:18px 0 2px}
+.btns{display:flex;gap:8px;flex-wrap:wrap}
+.btns .add{margin-top:0}
+.rep{margin-bottom:16px;break-inside:avoid}
+.rl{display:inline-block;font-size:15px;cursor:pointer}
+@media print{header,#alw,.noprint{display:none!important}body{background:#fff;color:#000}main{padding:0}.scroll{border-color:#999;overflow:visible}th{background:#eee!important;color:#000}}
+#login{position:fixed;inset:0;background:var(--bg);z-index:20;display:flex;align-items:center;justify-content:center;padding:16px}
+#login[hidden]{display:none}
+.lc{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:20px;width:100%;max-width:360px}
+.lc .add{margin-right:6px}
+.alt{background:none!important;color:var(--acc)!important;border:1px solid var(--acc)!important}
+</style></head><body>
+<header><h1>Raw Material Tracker</h1><p class="sub">Enter purchases and batch usage. Stock, costs and batch cost of production are worked out for you.</p>
+<div class="sub"><span id="sync"></span> <button id="so" class="x" hidden>Sign out</button></div>
+<nav id="nav"></nav></header>
+<div id="login" hidden><div class="lc"><h1>Raw Material Tracker</h1><p class="sub">Sign in to open your data.</p><label>Email<input id="le" type="email" autocomplete="username"></label><label style="margin-top:8px">Password<input id="lp" type="password" autocomplete="current-password"></label><div style="margin-top:12px"><button class="add" id="li">Sign in</button><button class="add alt" id="lu">Create account</button></div><p class="note" id="lm"></p></div></div>
+<div id="alw"><div data-f="al|"></div></div>
+<main id="v"></main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script src="config.js"></script>
+<script>
+const KEY='rm-tracker-v1';
+const blank=()=>({prods:[],mats:[],pur:[],use:[],bx:{}});
+const mig=()=>{if(S.product&&!(S.prods||[]).length)S.prods=[{name:S.product,code:'',unit:S.unit||'',note:''}];delete S.product;delete S.unit;S.prods=S.prods||[]};
+let sb=null,uid=null,dirty=false,S=blank(),tab='master',canSave=false,timer=null,dbDoc=null;
+const TABS=[['master','Master List'],['stock','Current Stock'],['pur','Purchases'],['use','Usage'],['batch','Batch Costs'],['rep','Reports']];
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const n=v=>parseFloat(v)||0;
+const f2=v=>n(v).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2});
+const today=()=>new Date().toISOString().slice(0,10);
+try{const r=localStorage.getItem(KEY);if(r)S=Object.assign(blank(),JSON.parse(r))}catch(e){}
+mig();
+
+const names=()=>S.mats.map(m=>m.name).filter(Boolean);
+const pq=m=>S.pur.filter(p=>p.mat===m).reduce((a,p)=>a+n(p.qty),0);
+const pc=m=>S.pur.filter(p=>p.mat===m).reduce((a,p)=>a+n(p.qty)*n(p.rate)+n(p.extra),0);
+const uq=m=>S.use.filter(u=>u.mat===m).reduce((a,u)=>a+n(u.qty),0);
+const avg=m=>pq(m)?pc(m)/pq(m):0;
+const batches=()=>[...new Set(S.use.map(u=>u.batch).filter(Boolean))];
+const bmat=b=>S.use.filter(u=>u.batch===b).reduce((a,u)=>a+n(u.qty)*avg(u.mat),0);
+const btot=b=>bmat(b)+n((S.bx[b]||{}).other);
+const stockOf=m=>pq(m)-uq(m);
+const mcode=m=>{const x=S.mats.find(a=>a.name===m);return x&&x.code||''};
+const lab=(m)=>m;
+const csel=(a,i,mat)=>{const c=mcode(mat),cs=S.mats.filter(m=>m.code&&m.name);return `<select data-a="${a}" data-i="${i}" data-k="mcode"><option value="">${cs.length?'Select code':'Add codes first'}</option>${cs.map(m=>`<option value="${esc(m.code)}" ${m.code===c?'selected':''}>${esc(m.code)}</option>`).join('')}</select>`};
+const pnames=()=>S.prods.map(p=>p.name).filter(Boolean);
+const low=()=>S.mats.filter(m=>m.name&&(pq(m.name)>0||n(m.re)>0)&&stockOf(m.name)<=n(m.re));
+const stk=m=>{if(!m)return '–';const x=S.mats.find(a=>a.name===m);return f2(stockOf(m))+' '+(x?x.unit:'')};
+const alerts=()=>{const l=low();return l.length?`<div class="alert" role="alert"><b>${l.length===1?'1 material needs':l.length+' materials need'} restocking:</b> ${l.map(m=>(m.code?esc(m.code)+' ':'')+esc(m.name)+' ('+f2(stockOf(m.name))+' '+esc(m.unit)+' left, minimum '+f2(m.re)+')').join('; ')}</div>`:''};
+
+let rb='';
+const r2=v=>Math.round(v*100)/100;
+const mon=d=>String(d||'').slice(0,7)||'No date';
+const mlabel=k=>/^\d{4}-\d{2}$/.test(k)?new Date(k+'-01T00:00:00').toLocaleString(undefined,{month:'long',year:'numeric'}):k;
+const monthly=()=>{const m={};const g=k=>(m[k]=m[k]||{p:0,u:0});S.pur.forEach(p=>{g(mon(p.date)).p+=n(p.qty)*n(p.rate)+n(p.extra)});S.use.forEach(u=>{g(mon(u.date)).u+=n(u.qty)*avg(u.mat)});return Object.keys(m).sort().map(k=>[k,m[k].p,m[k].u])};
+const csvCell=v=>{v=v??'';if(typeof v==='string'&&/^[=+\-@\t\r]/.test(v))v="'"+v;v=String(v);return /[",\n\r]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v};
+const toCsv=r=>r.map(x=>x.map(csvCell).join(',')).join('\r\n');
+const bdate=b=>S.use.filter(u=>u.batch===b).map(u=>u.date).filter(Boolean).sort()[0]||'';
+const CSV={
+ pur:()=>[['Date','Material code','Material','Quantity','Rate per unit','Extra charges','Total cost','Supplier','Invoice no.'],...S.pur.map(p=>[p.date,mcode(p.mat),p.mat,n(p.qty),n(p.rate),n(p.extra),r2(n(p.qty)*n(p.rate)+n(p.extra)),p.sup,p.inv])],
+ use:()=>[['Date','Batch no.','Product','Material code','Material','Quantity used','Cost','Notes'],...S.use.map(u=>[u.date,u.batch,u.prod,mcode(u.mat),u.mat,n(u.qty),r2(n(u.qty)*avg(u.mat)),u.note])],
+ stock:()=>[['Material code','Material','Unit','Purchased','Used','In stock','Avg cost per unit','Stock value','Minimum stock'],...S.mats.filter(m=>m.name).map(m=>[m.code,m.name,m.unit,pq(m.name),uq(m.name),stockOf(m.name),r2(avg(m.name)),r2(stockOf(m.name)*avg(m.name)),n(m.re)])],
+ batch:()=>[['Batch no.','Product','Date','Material cost','Other costs','Total production cost','Output qty','Cost per unit'],...batches().map(b=>{const x=S.bx[b]||{},o=n(x.out),r=S.use.find(u=>u.batch===b);return [b,r.prod,bdate(b),r2(bmat(b)),n(x.other),r2(btot(b)),o,o?r2(btot(b)/o):'']})],
+ month:()=>[['Month','Purchases','Material cost used'],...monthly().map(r=>[mlabel(r[0]),r2(r[1]),r2(r[2])])]
+};
+function saveFile(name,text,type){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type}));a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),2000)}
+function exportCsv(k){const say=s=>{const m=document.getElementById('xm');if(m)m.textContent=s};
+  if(k==='backup'){saveFile('raw-material-backup-'+today()+'.json',JSON.stringify(S),'application/json');say('Backup downloaded.');return}
+  saveFile('raw-material-'+k+'-'+today()+'.csv','\ufeff'+toCsv(CSV[k]()),'text/csv');say('Export downloaded.')}
+function save(){
+  if(!canSave)return;if(sb&&uid)dirty=true;clearTimeout(timer);
+  timer=setTimeout(async()=>{
+    const j=JSON.stringify(S);
+    try{localStorage.setItem(KEY,j)}catch(e){}
+    if(sb&&uid){try{localStorage.setItem(KEY+'-dirty','1')}catch(e){}dirty=true;await push()}
+  },500);
+}
+const inp=(a,i,k,v,t='text',x='')=>`<input type="${t}" ${t==='number'?'min="0" step="any"':''} value="${esc(v)}" data-a="${a}" data-i="${esc(i)}" data-k="${k}" ${x}>`;
+const sel=(a,i,k,v,o0=names(),ph='material')=>{const o=[...o0];if(v&&!o.includes(v))o.push(v);
+  return `<select data-a="${a}" data-i="${i}" data-k="${k}"><option value="">${o.length?'Select '+ph:'Add '+ph+'s first'}</option>${o.map(m=>`<option value="${esc(m)}" ${m===v?'selected':''}>${esc(lab(m,ph))}</option>`).join('')}</select>`};
+const del=(a,i)=>`<td><button class="x" data-del="${a}" data-i="${i}" aria-label="Delete row">✕</button></td>`;
+const table=(h,rows,msg)=>rows.length?`<div class="scroll"><table><thead><tr>${h.map(x=>`<th>${x}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table></div>`:`<div class="scroll"><div class="empty">${msg}</div></div>`;
+const calc=(f,x='')=>`<td class="c" data-f="${f}|${esc(x)}"></td>`;
+
+const VIEWS={
+master(){return `<h2 style="margin-top:0">Final products</h2>`+table(['Product','Code / SKU','Output unit','Notes',''],S.prods.map((p,i)=>`<tr><td>${inp('prods',i,'name',p.name)}</td><td>${inp('prods',i,'code',p.code)}</td><td>${inp('prods',i,'unit',p.unit)}</td><td>${inp('prods',i,'note',p.note)}</td>${del('prods',i)}</tr>`),'No products yet. Add the products you make.')+`<button class="add" data-add="prods">Add product</button>
+<h2>Raw materials used</h2>`+table(['Code','Material','Category','Unit','Supplier','Minimum stock (alert)',''],S.mats.map((m,i)=>`<tr><td>${inp('mats',i,'code',m.code)}</td><td>${inp('mats',i,'name',m.name)}</td><td>${inp('mats',i,'cat',m.cat)}</td><td>${inp('mats',i,'unit',m.unit)}</td><td>${inp('mats',i,'sup',m.sup)}</td><td>${inp('mats',i,'re',m.re,'number')}</td>${del('mats',i)}</tr>`),'No materials yet. Add each raw material once here.')+`<button class="add" data-add="mats">Add material</button>`},
+stock(){const ms=S.mats.filter(m=>m.name);
+  return `<div class="sum"><div><b data-f="sv|">0.00</b><span>Total stock value</span></div></div>`+table(['Code','Material','Unit','Purchased','Used','In stock','Avg cost / unit','Stock value','Status'],ms.map(m=>{const c=pq(m.name)-uq(m.name),s=c<=0?'Out':c<=n(m.re)?'Reorder':'OK';
+  return `<tr><td style="padding:8px">${esc(m.code)}</td><td>${esc(m.name)}</td><td>${esc(m.unit)}</td><td class="num">${f2(pq(m.name))}</td><td class="num">${f2(uq(m.name))}</td><td class="num"><b>${f2(c)}</b></td><td class="num">${f2(avg(m.name))}</td><td class="num">${f2(c*avg(m.name))}</td><td class="${s}"><b>${s==='Out'?'Out of stock':s}</b></td></tr>`}),'Add materials in the Master List first.')},
+pur(){return `<div class="sum"><div><b data-f="tp|">0.00</b><span>Total purchases</span></div></div>`+table(['Date','Material code','Material','Quantity','Rate / unit','Extra charges','Total cost','In stock now','Supplier','Invoice no.',''],S.pur.map((p,i)=>`<tr><td>${inp('pur',i,'date',p.date,'date')}</td><td>${csel('pur',i,p.mat)}</td><td>${sel('pur',i,'mat',p.mat)}</td><td>${inp('pur',i,'qty',p.qty,'number')}</td><td>${inp('pur',i,'rate',p.rate,'number')}</td><td>${inp('pur',i,'extra',p.extra,'number')}</td>${calc('pt',i)}${calc('sp',i)}<td>${inp('pur',i,'sup',p.sup)}</td><td>${inp('pur',i,'inv',p.inv)}</td>${del('pur',i)}</tr>`),'No purchases recorded yet.')+`<button class="add" data-add="pur">Add purchase</button><p class="note">Extra charges (freight, tax) are included in the average cost of the material.</p>`},
+use(){return `<div class="sum"><div><b data-f="tu|">0.00</b><span>Total material cost used</span></div></div>`+table(['Date','Batch no.','Product','Material code','Material','Quantity used','Cost','In stock now','Notes',''],S.use.map((u,i)=>`<tr><td>${inp('use',i,'date',u.date,'date')}</td><td>${inp('use',i,'batch',u.batch)}</td><td>${sel('use',i,'prod',u.prod,pnames(),'product')}</td><td>${csel('use',i,u.mat)}</td><td>${sel('use',i,'mat',u.mat)}</td><td>${inp('use',i,'qty',u.qty,'number')}</td>${calc('uc',i)}${calc('su',i)}<td>${inp('use',i,'note',u.note)}</td>${del('use',i)}</tr>`),'No usage recorded yet. Add one row per material used in a batch.')+`<button class="add" data-add="use">Add usage row</button>`},
+batch(){const bs=batches();return table(['Batch no.','Product','Date','Material cost','Other costs','Total production cost','Output qty','Cost / unit'],bs.map(b=>{const r=S.use.filter(u=>u.batch===b),x=S.bx[b]||{};
+  return `<tr><td style="padding:8px"><b>${esc(b)}</b></td><td>${esc(r[0].prod)}</td><td>${esc(r.map(u=>u.date).filter(Boolean).sort()[0]||'')}</td>${calc('bm',b)}<td>${inp('bx',b,'other',x.other,'number','placeholder="Labour, power…"')}</td>${calc('bt',b)}<td>${inp('bx',b,'out',x.out,'number')}</td>${calc('bu',b)}</tr>`}),'Batches appear here once you record usage with a batch number.')+`<p class="note">Material cost comes from the Usage tab. Add labour or overhead under Other costs and the quantity produced to get the cost per unit.</p>`}
+};
+
+const report=b=>{
+  const r=S.use.filter(u=>u.batch===b),x=S.bx[b]||{},o=n(x.out),t=btot(b);
+  const un=(S.prods.find(p=>p.name===r[0].prod)||{}).unit||'';
+  const lines=r.map(u=>{const m=S.mats.find(a=>a.name===u.mat);return `<tr><td style="padding:8px">${esc(mcode(u.mat))}</td><td>${esc(u.mat)}</td><td class="num">${f2(u.qty)} ${esc(m?m.unit:'')}</td><td class="num">${f2(avg(u.mat))}</td><td class="num">${f2(n(u.qty)*avg(u.mat))}</td></tr>`});
+  const sm=(l,v,b2)=>`<tr><td colspan="4" class="num">${b2?'<b>'+l+'</b>':l}</td><td class="num">${b2?'<b>'+v+'</b>':v}</td></tr>`;
+  return `<section class="rep"><h3>Batch ${esc(b)}</h3><p class="note">Product: ${esc(r[0].prod)||'not set'}. Date: ${esc(bdate(b))||'not set'}.</p>`+table(['Code','Material','Quantity used','Avg cost / unit','Cost'],lines.concat([sm('Material cost',f2(bmat(b))),sm('Other costs',f2(x.other)),sm('Total production cost',f2(t),1),sm('Output quantity'+(un?' ('+esc(un)+')':''),o?f2(o):'–'),sm('Cost per unit',o?f2(t/o):'–',1)]),'')+`</section>`};
+VIEWS.rep=()=>{
+  const bs=batches();if(rb&&!bs.includes(rb))rb='';
+  const list=rb?[rb]:bs,mr=monthly(),mt=mr.reduce((a,r)=>[a[0]+r[1],a[1]+r[2]],[0,0]);
+  const ex=[['pur','Purchases'],['use','Usage'],['stock','Current stock'],['batch','Batch costs'],['month','Monthly totals'],['backup','Backup (JSON)']];
+  const mrows=mr.map(r=>`<tr><td style="padding:8px">${esc(mlabel(r[0]))}</td><td class="num">${f2(r[1])}</td><td class="num">${f2(r[2])}</td></tr>`);
+  if(mr.length)mrows.push(`<tr><td style="padding:8px"><b>Total</b></td><td class="num"><b>${f2(mt[0])}</b></td><td class="num"><b>${f2(mt[1])}</b></td></tr>`);
+  return `<div class="noprint"><h2 style="margin-top:0">Export to CSV</h2><div class="btns">${ex.map(x=>`<button class="add" data-csv="${x[0]}">${x[1]}</button>`).join('')}</div><div style="margin-top:10px"><button class="add" data-print="1">Print report</button> <label class="add rl">Restore backup<input type="file" id="rs" accept=".json,application/json" hidden></label></div><p class="note" id="xm"></p></div>`+
+  `<h2>Monthly expenses</h2>`+table(['Month','Purchases','Material cost used'],mrows,'No purchases or usage recorded yet.')+
+  `<h2>Batch cost report</h2><div class="noprint"><label style="max-width:260px">Batch<select id="rb"><option value="">All batches</option>${bs.map(b=>`<option value="${esc(b)}" ${b===rb?'selected':''}>${esc(b)}</option>`).join('')}</select></label><p class="note">Print opens your print dialog. Choose Save as PDF there to keep a copy.</p></div>`+
+  (list.length?list.map(report).join(''):`<div class="scroll"><div class="empty">Batches appear here once you record usage with a batch number.</div></div>`)
+};
+function recalc(){
+  document.querySelectorAll('[data-f]').forEach(e=>{
+    const [f,x]=e.dataset.f.split('|');let v='';
+    if(f==='pt'){const p=S.pur[x];v=f2(n(p.qty)*n(p.rate)+n(p.extra))}
+    else if(f==='uc'){const u=S.use[x];v=f2(n(u.qty)*avg(u.mat))}
+    else if(f==='bm')v=f2(bmat(x));
+    else if(f==='bt')v=f2(btot(x));
+    else if(f==='bu'){const o=n((S.bx[x]||{}).out);v=o?f2(btot(x)/o):'–'}
+    else if(f==='tp')v=f2(S.pur.reduce((a,p)=>a+n(p.qty)*n(p.rate)+n(p.extra),0));
+    else if(f==='tu')v=f2(S.use.reduce((a,u)=>a+n(u.qty)*avg(u.mat),0));
+    else if(f==='bd'){const k=low().length;v=k?' ⚠ '+k:''}
+    else if(f==='sp')v=stk(S.pur[x].mat);
+    else if(f==='su')v=stk(S.use[x].mat);
+    else if(f==='sv')v=f2(S.mats.reduce((a,m)=>a+(pq(m.name)-uq(m.name))*avg(m.name),0));
+    if(f==='al')e.innerHTML=alerts();else e.textContent=v;
+  });
+}
+function render(){
+  document.getElementById('nav').innerHTML=TABS.map(t=>`<button data-tab="${t[0]}" class="${t[0]===tab?'on':''}">${t[1]}${t[0]==='stock'?'<span data-f="bd|"></span>':''}</button>`).join('');
+  document.getElementById('v').innerHTML=VIEWS[tab]();recalc();
+}
+document.addEventListener('click',e=>{
+  const t=e.target.closest('[data-tab],[data-add],[data-del],[data-csv],[data-print]');if(!t)return;
+  if(t.dataset.print){window.print();return}
+  if(t.dataset.csv){exportCsv(t.dataset.csv);return}
+  if(t.dataset.tab){tab=t.dataset.tab;render();return}
+  if(t.dataset.add){const a=t.dataset.add,l=S[a][S[a].length-1]||{};
+    S[a].push(a==='prods'?{name:'',code:'',unit:'',note:''}:a==='mats'?{code:'RM-'+String(S.mats.length+1).padStart(3,'0'),name:'',cat:'',unit:'',sup:'',re:''}:a==='pur'?{date:today(),mat:'',qty:'',rate:'',extra:'',sup:'',inv:''}:{date:today(),batch:l.batch||'',prod:l.prod||pnames()[0]||'',mat:'',qty:'',note:''});}
+  if(t.dataset.del)S[t.dataset.del].splice(+t.dataset.i,1);
+  render();save();
+});
+document.addEventListener('change',e=>{if(e.target.id==='rb'){rb=e.target.value;render()}});
+document.addEventListener('change',e=>{if(e.target.id!=='rs')return;const f=e.target.files[0];if(!f)return;f.text().then(t=>{const m=document.getElementById('xm');try{const d=JSON.parse(t);if(!d||!Array.isArray(d.mats))throw 0;S=Object.assign(blank(),d);mig();canSave=true;save();render();const m2=document.getElementById('xm');if(m2)m2.textContent='Backup restored.'}catch(x){if(m)m.textContent='That file is not a valid backup.'}})});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)pull()});
+window.addEventListener('online',()=>pull());
+document.addEventListener('input',e=>{lastEdit=Date.now();
+  const el=e.target,a=el.dataset.a;if(!a)return;
+  if(a==='root')S[el.dataset.k]=el.value;
+  else if(a==='bx'){const b=el.dataset.i;S.bx[b]=S.bx[b]||{};S.bx[b][el.dataset.k]=el.value}
+  else if(el.dataset.k==='mcode'){const r=S[a][+el.dataset.i],m=S.mats.find(x=>x.code===el.value);r.mat=m?m.name:'';const ms=el.closest('tr').querySelector('[data-k="mat"]');if(ms)ms.value=r.mat}
+  else{const r=S[a][+el.dataset.i],k=el.dataset.k;
+    if(k==='name'&&r.name){const o=r.name,v=el.value;
+      if(a==='mats')S.pur.concat(S.use).forEach(x=>{if(x.mat===o)x.mat=v});
+      else if(a==='prods')S.use.forEach(x=>{if(x.prod===o)x.prod=v})}
+    r[k]=el.value;if(k==='mat'){const cs=el.closest('tr').querySelector('[data-k="mcode"]');if(cs)cs.value=mcode(el.value)}}
+  recalc();save();
+});
+render();
+canSave=true;
+const CFG=window.RM_CONFIG||{};
+const $id=i=>document.getElementById(i);
+const setSync=t=>{$id('sync').textContent=t};
+try{dirty=localStorage.getItem(KEY+'-dirty')==='1'}catch(e){}
+let ver=null,busy=false,again=false,lastEdit=0,poll=null;
+try{ver=localStorage.getItem(KEY+'-ver')}catch(e){}
+const hasData=()=>S.mats.length||S.pur.length||S.use.length||S.prods.length;
+const stamp=()=>setSync('Synced '+new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit',second:'2-digit'}));
+const editing=()=>{const a=document.activeElement;return a&&/^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName)&&Date.now()-lastEdit<10000};
+function adopt(row){S=Object.assign(blank(),row.data);mig();ver=row.updated_at;dirty=false;try{localStorage.setItem(KEY,JSON.stringify(S));localStorage.setItem(KEY+'-dirty','0');localStorage.setItem(KEY+'-ver',ver)}catch(e){}}
+async function push(){
+  if(!sb||!uid)return;
+  if(busy){again=true;return}
+  busy=true;let conflict=false;
+  try{
+    setSync('Saving…');
+    const nv=new Date().toISOString();let ok=false;
+    if(!ver){const r=await sb.from('tracker_data').insert({user_id:uid,data:S,updated_at:nv});if(r.error){if(r.error.code==='23505')conflict=true;else{setSync('Could not save: '+(r.error.message||r.error.code||'unknown error'));busy=false;return}}else ok=true}
+    else{const r=await sb.from('tracker_data').update({data:S,updated_at:nv}).eq('user_id',uid).eq('updated_at',ver).select('updated_at');
+      if(r.error){setSync('Could not save: '+(r.error.message||r.error.code||'unknown error'));busy=false;return}
+      if(r.data&&r.data.length)ok=true;else conflict=true}
+    if(ok){ver=nv;dirty=false;try{localStorage.setItem(KEY+'-dirty','0');localStorage.setItem(KEY+'-ver',ver)}catch(e){}stamp()}
+  }catch(e){setSync('Offline, will retry');busy=false;return}
+  busy=false;
+  if(conflict){await pull(true);return}
+  if(again){again=false;await push()}
+}
+async function pull(conflict){
+  if(!sb||!uid||busy)return;
+  try{
+    const r=await sb.from('tracker_data').select('data,updated_at').eq('user_id',uid).maybeSingle();
+    if(r.error){setSync('Could not load: '+(r.error.message||r.error.code||'unknown error'));return}
+    if(!r.data){ver=null;if(hasData())await push();else stamp();return}
+    if(r.data.updated_at===ver&&!conflict){if(dirty)await push();else stamp();return}
+    if(editing()&&!conflict)return;
+    const lost=dirty;adopt(r.data);render();
+    if(conflict||lost)setSync('Updated from another device. Please re-check your last entry.');else stamp();
+  }catch(e){setSync('Could not load: '+(e&&e.message||'unknown error'))}
+}
+async function start(ses){uid=ses.user.id;$id('login').hidden=true;$id('so').hidden=false;await pull();clearInterval(poll);poll=setInterval(()=>{if(!document.hidden)pull()},15000)}
+async function auth(mode){const c={email:$id('le').value.trim(),password:$id('lp').value},m=$id('lm');m.textContent='';
+  try{const r=mode==='up'?await sb.auth.signUp(c):await sb.auth.signInWithPassword(c);
+    if(r.error){m.textContent=r.error.message;return}
+    if(!r.data.session){m.textContent='Check your email to confirm the account, then sign in.';return}
+    await start(r.data.session)}catch(e){m.textContent='Could not reach the server. Check your connection.'}}
+if(CFG.url&&CFG.key&&window.supabase){
+  $id('login').hidden=false;
+  sb=window.supabase.createClient(CFG.url,CFG.key);
+  $id('li').onclick=()=>auth('in');$id('lu').onclick=()=>auth('up');
+  $id('so').onclick=async()=>{if(dirty)await push();await sb.auth.signOut();uid=null;ver=null;clearInterval(poll);try{localStorage.removeItem(KEY);localStorage.removeItem(KEY+'-dirty');localStorage.removeItem(KEY+'-ver')}catch(e){}S=blank();dirty=false;$id('so').hidden=true;setSync('');$id('login').hidden=false;render()};
+  sb.auth.getSession().then(r=>{if(r.data&&r.data.session)start(r.data.session)}).catch(()=>{});
+}
+if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{});
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+</script></body></html>
