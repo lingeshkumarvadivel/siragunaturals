@@ -109,7 +109,7 @@ function exportCsv(k){const say=s=>{const m=document.getElementById('xm');if(m)m
   if(k==='backup'){saveFile('raw-material-backup-'+today()+'.json',JSON.stringify(S),'application/json');say('Backup downloaded.');return}
   saveFile('raw-material-'+k+'-'+today()+'.csv','\ufeff'+toCsv(CSV[k]()),'text/csv');say('Export downloaded.')}
 function save(){
-  if(!canSave)return;clearTimeout(timer);
+  if(!canSave)return;if(sb&&uid)dirty=true;clearTimeout(timer);
   timer=setTimeout(async()=>{
     const j=JSON.stringify(S);
     try{localStorage.setItem(KEY,j)}catch(e){}
@@ -185,7 +185,9 @@ document.addEventListener('click',e=>{
 });
 document.addEventListener('change',e=>{if(e.target.id==='rb'){rb=e.target.value;render()}});
 document.addEventListener('change',e=>{if(e.target.id!=='rs')return;const f=e.target.files[0];if(!f)return;f.text().then(t=>{const m=document.getElementById('xm');try{const d=JSON.parse(t);if(!d||!Array.isArray(d.mats))throw 0;S=Object.assign(blank(),d);mig();canSave=true;save();render();const m2=document.getElementById('xm');if(m2)m2.textContent='Backup restored.'}catch(x){if(m)m.textContent='That file is not a valid backup.'}})});
-document.addEventListener('input',e=>{
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)pull()});
+window.addEventListener('online',()=>pull());
+document.addEventListener('input',e=>{lastEdit=Date.now();
   const el=e.target,a=el.dataset.a;if(!a)return;
   if(a==='root')S[el.dataset.k]=el.value;
   else if(a==='bx'){const b=el.dataset.i;S.bx[b]=S.bx[b]||{};S.bx[b][el.dataset.k]=el.value}
@@ -202,10 +204,42 @@ const CFG=window.RM_CONFIG||{};
 const $id=i=>document.getElementById(i);
 const setSync=t=>{$id('sync').textContent=t};
 try{dirty=localStorage.getItem(KEY+'-dirty')==='1'}catch(e){}
-async function push(){if(!sb||!uid)return;setSync('Saving…');const r=await sb.from('tracker_data').upsert({user_id:uid,data:S,updated_at:new Date().toISOString()});if(r.error){setSync('Not synced, will retry on next change');return}try{localStorage.setItem(KEY+'-dirty','0')}catch(e){}dirty=false;setSync('Synced')}
-async function pull(){const r=await sb.from('tracker_data').select('data').eq('user_id',uid).maybeSingle();if(r.error){setSync('Offline, showing saved copy');return}
-  if(r.data&&!dirty){S=Object.assign(blank(),r.data.data);mig();try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}render();setSync('Synced')}else await push()}
-async function start(ses){uid=ses.user.id;$id('login').hidden=true;$id('so').hidden=false;await pull()}
+let ver=null,busy=false,again=false,lastEdit=0,poll=null;
+try{ver=localStorage.getItem(KEY+'-ver')}catch(e){}
+const hasData=()=>S.mats.length||S.pur.length||S.use.length||S.prods.length;
+const stamp=()=>setSync('Synced '+new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit',second:'2-digit'}));
+const editing=()=>{const a=document.activeElement;return a&&/^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName)&&Date.now()-lastEdit<10000};
+function adopt(row){S=Object.assign(blank(),row.data);mig();ver=row.updated_at;dirty=false;try{localStorage.setItem(KEY,JSON.stringify(S));localStorage.setItem(KEY+'-dirty','0');localStorage.setItem(KEY+'-ver',ver)}catch(e){}}
+async function push(){
+  if(!sb||!uid)return;
+  if(busy){again=true;return}
+  busy=true;let conflict=false;
+  try{
+    setSync('Saving…');
+    const nv=new Date().toISOString();let ok=false;
+    if(!ver){const r=await sb.from('tracker_data').insert({user_id:uid,data:S,updated_at:nv});if(r.error){if(r.error.code==='23505')conflict=true;else{setSync('Not synced, will retry');busy=false;return}}else ok=true}
+    else{const r=await sb.from('tracker_data').update({data:S,updated_at:nv}).eq('user_id',uid).eq('updated_at',ver).select('updated_at');
+      if(r.error){setSync('Not synced, will retry');busy=false;return}
+      if(r.data&&r.data.length)ok=true;else conflict=true}
+    if(ok){ver=nv;dirty=false;try{localStorage.setItem(KEY+'-dirty','0');localStorage.setItem(KEY+'-ver',ver)}catch(e){}stamp()}
+  }catch(e){setSync('Offline, will retry');busy=false;return}
+  busy=false;
+  if(conflict){await pull(true);return}
+  if(again){again=false;await push()}
+}
+async function pull(conflict){
+  if(!sb||!uid||busy)return;
+  try{
+    const r=await sb.from('tracker_data').select('data,updated_at').eq('user_id',uid).maybeSingle();
+    if(r.error){setSync('Offline, showing saved copy');return}
+    if(!r.data){ver=null;if(hasData())await push();else stamp();return}
+    if(r.data.updated_at===ver&&!conflict){if(dirty)await push();else stamp();return}
+    if(editing()&&!conflict)return;
+    const lost=dirty;adopt(r.data);render();
+    if(conflict||lost)setSync('Updated from another device. Please re-check your last entry.');else stamp();
+  }catch(e){setSync('Offline, showing saved copy')}
+}
+async function start(ses){uid=ses.user.id;$id('login').hidden=true;$id('so').hidden=false;await pull();clearInterval(poll);poll=setInterval(()=>{if(!document.hidden)pull()},15000)}
 async function auth(mode){const c={email:$id('le').value.trim(),password:$id('lp').value},m=$id('lm');m.textContent='';
   try{const r=mode==='up'?await sb.auth.signUp(c):await sb.auth.signInWithPassword(c);
     if(r.error){m.textContent=r.error.message;return}
@@ -215,7 +249,7 @@ if(CFG.url&&CFG.key&&window.supabase){
   $id('login').hidden=false;
   sb=window.supabase.createClient(CFG.url,CFG.key);
   $id('li').onclick=()=>auth('in');$id('lu').onclick=()=>auth('up');
-  $id('so').onclick=async()=>{if(dirty)await push();await sb.auth.signOut();uid=null;try{localStorage.removeItem(KEY);localStorage.removeItem(KEY+'-dirty')}catch(e){}S=blank();dirty=false;$id('so').hidden=true;setSync('');$id('login').hidden=false;render()};
+  $id('so').onclick=async()=>{if(dirty)await push();await sb.auth.signOut();uid=null;ver=null;clearInterval(poll);try{localStorage.removeItem(KEY);localStorage.removeItem(KEY+'-dirty');localStorage.removeItem(KEY+'-ver')}catch(e){}S=blank();dirty=false;$id('so').hidden=true;setSync('');$id('login').hidden=false;render()};
   sb.auth.getSession().then(r=>{if(r.data&&r.data.session)start(r.data.session)}).catch(()=>{});
 }
 if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{});
