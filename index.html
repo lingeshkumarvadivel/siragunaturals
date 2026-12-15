@@ -64,10 +64,10 @@ h3{font-size:15px;margin:18px 0 2px}
 <script src="config.js"></script>
 <script>
 const KEY='rm-tracker-v1';
-const blank=()=>({prods:[],mats:[],pur:[],use:[],bx:{}});
-const mig=()=>{if(S.product&&!(S.prods||[]).length)S.prods=[{name:S.product,code:'',unit:S.unit||'',note:''}];delete S.product;delete S.unit;S.prods=S.prods||[]};
+const blank=()=>({prods:[],mats:[],pur:[],use:[],exp:[],bx:{}});
+const mig=()=>{if(S.product&&!(S.prods||[]).length)S.prods=[{name:S.product,code:'',unit:S.unit||'',note:''}];delete S.product;delete S.unit;S.prods=S.prods||[];S.exp=S.exp||[]};
 let sb=null,uid=null,dirty=false,S=blank(),tab='master',canSave=false,timer=null,dbDoc=null;
-const TABS=[['master','Master List'],['stock','Current Stock'],['pur','Purchases'],['use','Usage'],['batch','Batch Costs'],['rep','Reports']];
+const TABS=[['master','Master List'],['stock','Current Stock'],['pur','Purchases'],['use','Usage'],['exp','Office Expenses'],['batch','Batch Costs'],['rep','Reports']];
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const n=v=>parseFloat(v)||0;
 const f2=v=>n(v).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2});
@@ -96,7 +96,7 @@ let rb='';
 const r2=v=>Math.round(v*100)/100;
 const mon=d=>String(d||'').slice(0,7)||'No date';
 const mlabel=k=>/^\d{4}-\d{2}$/.test(k)?new Date(k+'-01T00:00:00').toLocaleString(undefined,{month:'long',year:'numeric'}):k;
-const monthly=()=>{const m={};const g=k=>(m[k]=m[k]||{p:0,u:0});S.pur.forEach(p=>{g(mon(p.date)).p+=n(p.qty)*n(p.rate)+n(p.extra)});S.use.forEach(u=>{g(mon(u.date)).u+=n(u.qty)*avg(u.mat)});return Object.keys(m).sort().reverse().map(k=>[k,m[k].p,m[k].u])};
+const monthly=()=>{const m={};const g=k=>(m[k]=m[k]||{p:0,u:0,e:0});S.pur.forEach(p=>{g(mon(p.date)).p+=n(p.qty)*n(p.rate)+n(p.extra)});S.use.forEach(u=>{g(mon(u.date)).u+=n(u.qty)*avg(u.mat)});S.exp.forEach(x=>{g(mon(x.date)).e+=n(x.amount)});return Object.keys(m).sort().reverse().map(k=>[k,m[k].p,m[k].u,m[k].e])};
 const csvCell=v=>{v=v??'';if(typeof v==='string'&&/^[=+\-@\t\r]/.test(v))v="'"+v;v=String(v);return /[",\n\r]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v};
 const toCsv=r=>r.map(x=>x.map(csvCell).join(',')).join('\r\n');
 const bdate=b=>S.use.filter(u=>u.batch===b).map(u=>u.date).filter(Boolean).sort()[0]||'';
@@ -105,7 +105,8 @@ const CSV={
  use:()=>[['Date','Batch no.','Product','Material code','Material','Quantity used','Cost','Notes'],...S.use.map(u=>[u.date,u.batch,u.prod,mcode(u.mat),u.mat,n(u.qty),r2(n(u.qty)*avg(u.mat)),u.note])],
  stock:()=>[['Material code','Material','Unit','Purchased','Used','In stock','Avg cost per unit','Stock value','Minimum stock'],...S.mats.filter(m=>m.name).map(m=>[m.code,m.name,m.unit,pq(m.name),uq(m.name),stockOf(m.name),r2(avg(m.name)),r2(stockOf(m.name)*avg(m.name)),n(m.re)])],
  batch:()=>[['Batch no.','Product','Date','Material cost','Other costs','Total production cost','Output qty','Cost per unit'],...batches().map(b=>{const x=S.bx[b]||{},o=n(x.out),r=S.use.find(u=>u.batch===b);return [b,r.prod,bdate(b),r2(bmat(b)),n(x.other),r2(btot(b)),o,o?r2(btot(b)/o):'']})],
- month:()=>[['Month','Purchases','Material cost used'],...monthly().map(r=>[mlabel(r[0]),r2(r[1]),r2(r[2])])]
+ exp:()=>[['Date','Category','Description','Amount','Payment method','Notes'],...S.exp.map(x=>[x.date,x.category,x.description,n(x.amount),x.payment,x.note])],
+ month:()=>[['Month','Purchases','Material cost used','Office expenses'],...monthly().map(r=>[mlabel(r[0]),r2(r[1]),r2(r[2]),r2(r[3])])]
 };
 function saveFile(name,text,type){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type}));a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),2000)}
 function exportCsv(k){const say=s=>{const m=document.getElementById('xm');if(m)m.textContent=s};
@@ -127,13 +128,14 @@ const table=(h,rows,msg)=>rows.length?`<div class="scroll"><table><thead><tr>${h
 const calc=(f,x='')=>`<td class="c" data-f="${f}|${esc(x)}"></td>`;
 
 const VIEWS={
-master(){return `<h2 style="margin-top:0">Final products</h2>`+table(['Product','Code / SKU','Output unit','Notes',''],S.prods.map((p,i)=>({p,i})).reverse().map(({p,i})=>`<tr><td>${inp('prods',i,'name',p.name)}</td><td>${inp('prods',i,'code',p.code)}</td><td>${inp('prods',i,'unit',p.unit)}</td><td>${inp('prods',i,'note',p.note)}</td>${del('prods',i)}</tr>`),'No products yet. Add the products you make.')+`<button class="add" data-add="prods">Add product</button>
-<h2>Raw materials used</h2>`+table(['Code','Material','Category','Unit','Supplier','Minimum stock (alert)',''],S.mats.map((m,i)=>({m,i})).reverse().map(({m,i})=>`<tr><td>${inp('mats',i,'code',m.code)}</td><td>${inp('mats',i,'name',m.name)}</td><td>${inp('mats',i,'cat',m.cat)}</td><td>${inp('mats',i,'unit',m.unit)}</td><td>${inp('mats',i,'sup',m.sup)}</td><td>${inp('mats',i,'re',m.re,'number')}</td>${del('mats',i)}</tr>`),'No materials yet. Add each raw material once here.')+`<button class="add" data-add="mats">Add material</button>`},
+master(){return `<h2 style="margin-top:0">Final products</h2><button class="add" data-add="prods">＋ Add product</button>`+table(['Product','Code / SKU','Output unit','Notes',''],S.prods.map((p,i)=>({p,i})).reverse().map(({p,i})=>`<tr><td>${inp('prods',i,'name',p.name)}</td><td>${inp('prods',i,'code',p.code)}</td><td>${inp('prods',i,'unit',p.unit)}</td><td>${inp('prods',i,'note',p.note)}</td>${del('prods',i)}</tr>`),'No products yet. Add the products you make.')+
+`<h2>Raw materials used</h2><button class="add" data-add="mats">＋ Add material</button>`+table(['Code','Material','Category','Unit','Supplier','Minimum stock (alert)',''],S.mats.map((m,i)=>({m,i})).reverse().map(({m,i})=>`<tr><td>${inp('mats',i,'code',m.code)}</td><td>${inp('mats',i,'name',m.name)}</td><td>${inp('mats',i,'cat',m.cat)}</td><td>${inp('mats',i,'unit',m.unit)}</td><td>${inp('mats',i,'sup',m.sup)}</td><td>${inp('mats',i,'re',m.re,'number')}</td>${del('mats',i)}</tr>`),'No materials yet. Add each raw material once here.')},
 stock(){const ms=S.mats.filter(m=>m.name);
   return `<div class="sum"><div><b data-f="sv|">0.00</b><span>Total stock value</span></div></div>`+table(['Code','Material','Unit','Purchased','Used','In stock','Avg cost / unit','Stock value','Status'],ms.map(m=>{const c=pq(m.name)-uq(m.name),s=c<=0?'Out':c<=n(m.re)?'Reorder':'OK';
   return `<tr><td style="padding:8px">${esc(m.code)}</td><td>${esc(m.name)}</td><td>${esc(m.unit)}</td><td class="num">${f2(pq(m.name))}</td><td class="num">${f2(uq(m.name))}</td><td class="num"><b>${f2(c)}</b></td><td class="num">${f2(avg(m.name))}</td><td class="num">${f2(c*avg(m.name))}</td><td class="${s}"><b>${s==='Out'?'Out of stock':s}</b></td></tr>`}),'Add materials in the Master List first.')},
-pur(){return `<div class="sum"><div><b data-f="tp|">0.00</b><span>Total purchases</span></div></div>`+table(['Date','Material code','Material','Quantity','Rate / unit','Extra charges','Total cost','In stock now','Supplier','Invoice no.',''],S.pur.map((p,i)=>({p,i})).reverse().map(({p,i})=>`<tr><td>${inp('pur',i,'date',p.date,'date')}</td><td>${csel('pur',i,p.mat)}</td><td>${sel('pur',i,'mat',p.mat)}</td><td>${inp('pur',i,'qty',p.qty,'number')}</td><td>${inp('pur',i,'rate',p.rate,'number')}</td><td>${inp('pur',i,'extra',p.extra,'number')}</td>${calc('pt',i)}${calc('sp',i)}<td>${inp('pur',i,'sup',p.sup)}</td><td>${inp('pur',i,'inv',p.inv)}</td>${del('pur',i)}</tr>`),'No purchases recorded yet.')+`<button class="add" data-add="pur">Add purchase</button><p class="note">Extra charges (freight, tax) are included in the average cost of the material.</p>`},
-use(){return `<div class="sum"><div><b data-f="tu|">0.00</b><span>Total material cost used</span></div></div>`+table(['Date','Batch no.','Product','Material code','Material','Quantity used','Cost','In stock now','Notes',''],S.use.map((u,i)=>({u,i})).reverse().map(({u,i})=>`<tr><td>${inp('use',i,'date',u.date,'date')}</td><td>${inp('use',i,'batch',u.batch)}</td><td>${sel('use',i,'prod',u.prod,pnames(),'product')}</td><td>${csel('use',i,u.mat)}</td><td>${sel('use',i,'mat',u.mat)}</td><td>${inp('use',i,'qty',u.qty,'number')}</td>${calc('uc',i)}${calc('su',i)}<td>${inp('use',i,'note',u.note)}</td>${del('use',i)}</tr>`),'No usage recorded yet. Add one row per material used in a batch.')+`<button class="add" data-add="use">Add usage row</button>`},
+pur(){return `<div class="sum"><div><b data-f="tp|">0.00</b><span>Total purchases</span></div></div><button class="add" data-add="pur">＋ Add purchase</button>`+table(['Date','Material code','Material','Quantity','Rate / unit','Extra charges','Total cost','In stock now','Supplier','Invoice no.',''],S.pur.map((p,i)=>({p,i})).reverse().map(({p,i})=>`<tr><td>${inp('pur',i,'date',p.date,'date')}</td><td>${csel('pur',i,p.mat)}</td><td>${sel('pur',i,'mat',p.mat)}</td><td>${inp('pur',i,'qty',p.qty,'number')}</td><td>${inp('pur',i,'rate',p.rate,'number')}</td><td>${inp('pur',i,'extra',p.extra,'number')}</td>${calc('pt',i)}${calc('sp',i)}<td>${inp('pur',i,'sup',p.sup)}</td><td>${inp('pur',i,'inv',p.inv)}</td>${del('pur',i)}</tr>`),'No purchases recorded yet.')+`<p class="note">Extra charges (freight, tax) are included in the average cost of the material.</p>`},
+use(){return `<div class="sum"><div><b data-f="tu|">0.00</b><span>Total material cost used</span></div></div><button class="add" data-add="use">＋ Add usage row</button>`+table(['Date','Batch no.','Product','Material code','Material','Quantity used','Cost','In stock now','Notes',''],S.use.map((u,i)=>({u,i})).reverse().map(({u,i})=>`<tr><td>${inp('use',i,'date',u.date,'date')}</td><td>${inp('use',i,'batch',u.batch)}</td><td>${sel('use',i,'prod',u.prod,pnames(),'product')}</td><td>${csel('use',i,u.mat)}</td><td>${sel('use',i,'mat',u.mat)}</td><td>${inp('use',i,'qty',u.qty,'number')}</td>${calc('uc',i)}${calc('su',i)}<td>${inp('use',i,'note',u.note)}</td>${del('use',i)}</tr>`),'No usage recorded yet. Add one row per material used in a batch.')},
+ exp(){return `<h2 style="margin-top:0">Office and administrative expenses</h2><p class="note">Track overheads separately from raw-material purchases and batch production costs.</p><button class="add" data-add="exp">＋ Add office expense</button>`+table(['Date','Category','Description','Amount (₹)','Payment method','Notes',''],S.exp.map((x,i)=>({x,i})).reverse().map(({x,i})=>`<tr><td>${inp('exp',i,'date',x.date,'date')}</td><td>${sel('exp',i,'category',x.category,['Office rent','Electricity','Water','Internet','Phone / mobile','Stationery','Software / subscriptions','Professional fees','Bank charges','Office maintenance','Travel / conveyance','Other'],'category')}</td><td>${inp('exp',i,'description',x.description)}</td><td>${inp('exp',i,'amount',x.amount,'number')}</td><td>${sel('exp',i,'payment',x.payment,['Cash','UPI','Bank transfer','Debit / credit card','Other'],'payment method')}</td><td>${inp('exp',i,'note',x.note)}</td>${del('exp',i)}</tr>`),'No office expenses recorded yet.')},
 batch(){const bs=batches();return table(['Batch no.','Product','Date','Material cost','Other costs','Total production cost','Output qty','Cost / unit'],bs.map(b=>{const r=S.use.filter(u=>u.batch===b),x=S.bx[b]||{};
   return `<tr><td style="padding:8px"><b>${esc(b)}</b></td><td>${esc(r[0].prod)}</td><td>${esc(r.map(u=>u.date).filter(Boolean).sort()[0]||'')}</td>${calc('bm',b)}<td>${inp('bx',b,'other',x.other,'number','placeholder="Labour, power…"')}</td>${calc('bt',b)}<td>${inp('bx',b,'out',x.out,'number')}</td>${calc('bu',b)}</tr>`}),'Batches appear here once you record usage with a batch number.')+`<p class="note">Material cost comes from the Usage tab. Add labour or overhead under Other costs and the quantity produced to get the cost per unit.</p>`}
 };
@@ -146,12 +148,12 @@ const report=b=>{
   return `<section class="rep"><h3>Batch ${esc(b)}</h3><p class="note">Product: ${esc(r[0].prod)||'not set'}. Date: ${esc(bdate(b))||'not set'}.</p>`+table(['Code','Material','Quantity used','Avg cost / unit','Cost'],lines.concat([sm('Material cost',f2(bmat(b))),sm('Other costs',f2(x.other)),sm('Total production cost',f2(t),1),sm('Output quantity'+(un?' ('+esc(un)+')':''),o?f2(o):'–'),sm('Cost per unit',o?f2(t/o):'–',1)]),'')+`</section>`};
 VIEWS.rep=()=>{
   const bs=batches();if(rb&&!bs.includes(rb))rb='';
-  const list=rb?[rb]:bs,mr=monthly(),mt=mr.reduce((a,r)=>[a[0]+r[1],a[1]+r[2]],[0,0]);
-  const ex=[['pur','Purchases'],['use','Usage'],['stock','Current stock'],['batch','Batch costs'],['month','Monthly totals'],['backup','Backup (JSON)']];
-  const mrows=mr.map(r=>`<tr><td style="padding:8px">${esc(mlabel(r[0]))}</td><td class="num">${f2(r[1])}</td><td class="num">${f2(r[2])}</td></tr>`);
-  if(mr.length)mrows.push(`<tr><td style="padding:8px"><b>Total</b></td><td class="num"><b>${f2(mt[0])}</b></td><td class="num"><b>${f2(mt[1])}</b></td></tr>`);
+  const list=rb?[rb]:bs,mr=monthly(),mt=mr.reduce((a,r)=>[a[0]+r[1],a[1]+r[2],a[2]+r[3]],[0,0,0]);
+  const ex=[['pur','Purchases'],['use','Usage'],['stock','Current stock'],['batch','Batch costs'],['exp','Office expenses'],['month','Monthly totals'],['backup','Backup (JSON)']];
+  const mrows=mr.map(r=>`<tr><td style="padding:8px">${esc(mlabel(r[0]))}</td><td class="num">${f2(r[1])}</td><td class="num">${f2(r[2])}</td><td class="num">${f2(r[3])}</td></tr>`);
+  if(mr.length)mrows.push(`<tr><td style="padding:8px"><b>Total</b></td><td class="num"><b>${f2(mt[0])}</b></td><td class="num"><b>${f2(mt[1])}</b></td><td class="num"><b>${f2(mt[2])}</b></td></tr>`);
   return `<div class="noprint"><h2 style="margin-top:0">Export to CSV</h2><div class="btns">${ex.map(x=>`<button class="add" data-csv="${x[0]}">${x[1]}</button>`).join('')}</div><div style="margin-top:10px"><button class="add" data-print="1">Print report</button> <label class="add rl">Restore backup<input type="file" id="rs" accept=".json,application/json" hidden></label></div><p class="note" id="xm"></p></div>`+
-  `<h2>Monthly expenses</h2>`+table(['Month','Purchases','Material cost used'],mrows,'No purchases or usage recorded yet.')+
+  `<h2>Monthly summary</h2>`+table(['Month','Purchases','Material cost used','Office expenses'],mrows,'No purchases, usage or office expenses recorded yet.')+
   `<h2>Batch cost report</h2><div class="noprint"><label style="max-width:260px">Batch<select id="rb"><option value="">All batches</option>${bs.map(b=>`<option value="${esc(b)}" ${b===rb?'selected':''}>${esc(b)}</option>`).join('')}</select></label><p class="note">Print opens your print dialog. Choose Save as PDF there to keep a copy.</p></div>`+
   (list.length?list.map(report).join(''):`<div class="scroll"><div class="empty">Batches appear here once you record usage with a batch number.</div></div>`)
 };
@@ -203,7 +205,7 @@ document.addEventListener('click',e=>{
   if(t.dataset.csv){exportCsv(t.dataset.csv);return}
   if(t.dataset.tab){tab=t.dataset.tab;render();return}
   if(t.dataset.add){const a=t.dataset.add,l=S[a][S[a].length-1]||{};
-    S[a].push(a==='prods'?{name:'',code:'',unit:'',note:''}:a==='mats'?{code:'RM-'+String(S.mats.length+1).padStart(3,'0'),name:'',cat:'',unit:'',sup:'',re:''}:a==='pur'?{date:today(),mat:'',qty:'',rate:'',extra:'',sup:'',inv:''}:{date:today(),batch:l.batch||'',prod:l.prod||pnames()[0]||'',mat:'',qty:'',note:''});}
+    S.exp=S.exp||[];S[a].push(a==='prods'?{name:'',code:'',unit:'',note:''}:a==='mats'?{code:'RM-'+String(S.mats.length+1).padStart(3,'0'),name:'',cat:'',unit:'',sup:'',re:''}:a==='pur'?{date:today(),mat:'',qty:'',rate:'',extra:'',sup:'',inv:''}:a==='exp'?{date:today(),category:'',description:'',amount:'',payment:'Cash',note:''}:{date:today(),batch:l.batch||'',prod:l.prod||pnames()[0]||'',mat:'',qty:'',note:''});}
   if(t.dataset.del){
     const row=t.closest('tr');
     const label=row?[...row.cells].slice(0,-1).map(c=>c.innerText.trim()).filter(Boolean).slice(0,3).join(' · '):'this entry';
@@ -236,7 +238,7 @@ const setSync=t=>{$id('sync').textContent=t};
 try{dirty=localStorage.getItem(KEY+'-dirty')==='1'}catch(e){}
 let ver=null,busy=false,again=false,lastEdit=0,poll=null;
 try{ver=localStorage.getItem(KEY+'-ver')}catch(e){}
-const hasData=()=>S.mats.length||S.pur.length||S.use.length||S.prods.length;
+const hasData=()=>S.mats.length||S.pur.length||S.use.length||S.exp.length||S.prods.length;
 const stamp=()=>setSync('Synced '+new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit',second:'2-digit'}));
 const editing=()=>{const a=document.activeElement;return a&&/^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName)&&Date.now()-lastEdit<10000};
 function adopt(row){S=Object.assign(blank(),row.data);mig();ver=row.updated_at;dirty=false;try{localStorage.setItem(KEY,JSON.stringify(S));localStorage.setItem(KEY+'-dirty','0');localStorage.setItem(KEY+'-ver',ver)}catch(e){}}
