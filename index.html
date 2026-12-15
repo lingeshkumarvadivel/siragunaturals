@@ -39,8 +39,15 @@ td input:hover,td select:hover{border-color:var(--line)}
 .empty{color:var(--mut);padding:16px;text-align:center}
 .OK{color:var(--ok)}.Reorder{color:var(--warn)}.Out{color:var(--bad)}
 .note{color:var(--mut);font-size:12.5px;margin-top:10px}
-#alw{position:sticky;top:env(safe-area-inset-top,0px);z-index:5;max-width:1100px;margin:0 auto;padding:0 16px}
-.alert{margin-top:12px;background:var(--card);border:1px solid var(--warn);border-left:5px solid var(--warn);border-radius:8px;padding:10px 14px;font-size:14px}
+#alw{position:relative;z-index:10;max-width:1100px;margin:0 auto;padding:0 0 10px;display:flex;justify-content:flex-end;pointer-events:none}
+.notif-wrap{position:relative;pointer-events:auto}
+.notif-btn{display:inline-flex;align-items:center;gap:7px;background:var(--card);color:var(--fg);border:1px solid var(--line);border-radius:999px;padding:7px 12px;font:inherit;font-weight:600;cursor:pointer;box-shadow:0 1px 3px #0001}
+.notif-btn:hover{border-color:var(--acc)}
+.notif-count{display:inline-flex;align-items:center;justify-content:center;min-width:19px;height:19px;padding:0 5px;border-radius:999px;background:var(--warn);color:#fff;font-size:11px;font-weight:700}
+.notif-panel{position:absolute;right:0;top:calc(100% + 8px);width:min(420px,calc(100vw - 32px));background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px;box-shadow:0 8px 24px #0002}
+.notif-panel[hidden]{display:none}
+.alert{background:var(--card);border:1px solid var(--warn);border-left:5px solid var(--warn);border-radius:8px;padding:10px 14px;font-size:14px}
+.alert-empty{font-size:13px;color:var(--mut);padding:4px}
 nav .bd,nav span{color:var(--warn)}
 h3{font-size:15px;margin:18px 0 2px}
 .btns{display:flex;gap:8px;flex-wrap:wrap}
@@ -56,9 +63,13 @@ h3{font-size:15px;margin:18px 0 2px}
 </style></head><body>
 <header><h1>Raw Material Tracker</h1><p class="sub">Enter purchases and batch usage. Stock, costs and batch cost of production are worked out for you.</p>
 <div class="sub"><span id="sync"></span> <button id="so" class="x" hidden>Sign out</button></div>
+<div id="alw"><div class="notif-wrap">
+<button type="button" id="notifBtn" class="notif-btn" aria-expanded="false" aria-controls="notifPanel">🔔 Notifications <span id="notifCount" class="notif-count" hidden>0</span></button>
+<div id="notifPanel" class="notif-panel" hidden><div id="notifContent"></div></div>
+</div></div>
 <nav id="nav"></nav></header>
 <div id="login" hidden><div class="lc"><h1>Raw Material Tracker</h1><p class="sub">Sign in to open your data.</p><label>Email<input id="le" type="email" autocomplete="username"></label><label style="margin-top:8px">Password<input id="lp" type="password" autocomplete="current-password"></label><div style="margin-top:12px"><button class="add" id="li">Sign in</button><button class="add alt" id="lu">Create account</button></div><p class="note" id="lm"></p></div></div>
-<div id="alw"><div data-f="al|"></div></div>
+
 <main id="v"></main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="config.js"></script>
@@ -93,6 +104,12 @@ const personSel=(a,i,k,v)=>sel(a,i,k,v,peopleNames(),'person');
 const low=()=>S.mats.filter(m=>m.name&&(pq(m.name)>0||n(m.re)>0)&&stockOf(m.name)<=n(m.re));
 const stk=m=>{if(!m)return '–';const x=S.mats.find(a=>a.name===m);return f2(stockOf(m))+' '+(x?x.unit:'')};
 const alerts=()=>{const l=low();return l.length?`<div class="alert" role="alert"><b>${l.length===1?'1 material needs':l.length+' materials need'} restocking:</b> ${l.map(m=>(m.code?esc(m.code)+' ':'')+esc(m.name)+' ('+f2(stockOf(m.name))+' '+esc(m.unit)+' left, minimum '+f2(m.re)+')').join('; ')}</div>`:''};
+function updateNotifications(){
+  const l=low(),btn=document.getElementById('notifBtn'),count=document.getElementById('notifCount'),content=document.getElementById('notifContent');
+  if(!btn||!count||!content)return;
+  count.textContent=String(l.length);count.hidden=!l.length;
+  content.innerHTML=l.length?alerts():'<div class="alert-empty">No low-stock materials. You are all caught up.</div>';
+}
 
 let rb='';
 const r2=v=>Math.round(v*100)/100;
@@ -174,14 +191,24 @@ function recalc(){
     else if(f==='sp')v=stk(S.pur[x].mat);
     else if(f==='su')v=stk(S.use[x].mat);
     else if(f==='sv')v=f2(S.mats.reduce((a,m)=>a+(pq(m.name)-uq(m.name))*avg(m.name),0));
-    if(f==='al')e.innerHTML=alerts();else e.textContent=v;
+    e.textContent=v;
   });
+  updateNotifications();
 }
 function render(){
   document.getElementById('nav').innerHTML=TABS.map(t=>`<button data-tab="${t[0]}" class="${t[0]===tab?'on':''}">${t[1]}${t[0]==='stock'?'<span data-f="bd|"></span>':''}</button>`).join('');
   document.getElementById('v').innerHTML=VIEWS[tab]();recalc();
 }
 document.addEventListener('click',e=>{
+  const nb=e.target.closest('#notifBtn');
+  if(nb){
+    const panel=document.getElementById('notifPanel'),open=panel.hidden;
+    panel.hidden=!open;nb.setAttribute('aria-expanded',String(open));return;
+  }
+  if(!e.target.closest('.notif-wrap')){
+    const panel=document.getElementById('notifPanel'),nb2=document.getElementById('notifBtn');
+    if(panel&&!panel.hidden){panel.hidden=true;if(nb2)nb2.setAttribute('aria-expanded','false')}
+  }
   const th=e.target.closest('th[data-sort-col]');
   if(th){
     const tbl=th.closest('table'),body=tbl&&tbl.tBodies[0];if(!body)return;
