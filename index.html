@@ -78,7 +78,7 @@ const KEY='rm-tracker-v1';
 const blank=()=>({prods:[],mats:[],pur:[],adj:[],use:[],exp:[],people:[],bx:{}});
 const mig=()=>{if(S.product&&!(S.prods||[]).length)S.prods=[{name:S.product,code:'',unit:S.unit||'',note:''}];delete S.product;delete S.unit;S.prods=S.prods||[];S.exp=S.exp||[];S.adj=S.adj||[];S.people=S.people||[]};
 let sb=null,uid=null,dirty=false,S=blank(),tab='master',canSave=false,timer=null,dbDoc=null;
-const TABS=[['master','Master List'],['stock','Current Stock'],['pur','Purchases'],['use','Usage'],['exp','Office Expenses'],['people','People / Staff'],['spend','Person-wise Spending'],['batch','Batch Costs'],['rep','Reports']];
+const TABS=[['master','Master List'],['stock','Current Stock'],['pur','Purchases'],['use','Usage'],['exp','Office Expenses'],['people','People / Staff'],['spend','Person-wise Spending'],['batch','Batch Costs'],['quality','Quality Control'],['rep','Reports']];
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const n=v=>parseFloat(v)||0;
 const f2=v=>n(v).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2});
@@ -97,6 +97,20 @@ const avg=m=>pq(m)?pc(m)/pq(m):0;
 const batches=()=>[...new Set(S.use.map(u=>u.batch).filter(Boolean))];
 const bmat=b=>S.use.filter(u=>u.batch===b).reduce((a,u)=>a+n(u.qty)*avg(u.mat),0);
 const btot=b=>bmat(b)+n((S.bx[b]||{}).other);
+// Quality data is stored alongside each existing batch, preserving older output records.
+const qReasons=['Damaged edges','Incorrect weight','Improper shape','Cracks','Colour variation','Cutting damage','Curing defects','Other'];
+const qCategories=['Sold at discount','Given to family','Given to friends','Free samples','Internal use','Reprocessed','Discarded','Others'];
+const qData=b=>Object.hasOwn(S.bx,b)?S.bx[b]?.quality:null;
+const qRows=b=>Array.isArray(qData(b)?.util)?qData(b).util:[];
+const qSum=b=>qRows(b).reduce((a,x)=>a+n(x.qty),0);
+const qRecovery=b=>qRows(b).reduce((a,x)=>a+n(x.amount),0);
+const qTotal=b=>qData(b)?n(qData(b).ok)+n(qData(b).bad):n((S.bx[b]||{}).out);
+const qPending=b=>qData(b)?n(qData(b).bad)-qSum(b):0;
+const qRate=(part,total)=>total?(100*part/total).toFixed(1)+'%':'–';
+const qNet=b=>btot(b)-qRecovery(b);
+const qCost=b=>qData(b)&&n(qData(b).ok)>0?f2(qNet(b)/n(qData(b).ok)):'–';
+const qProduct=b=>S.use.find(u=>u.batch===b)?.prod||'Unassigned';
+const qBatches=()=>batches().filter(b=>qData(b));
 const stockOf=m=>pq(m)+aq(m)-uq(m);
 const mcode=m=>{const x=S.mats.find(a=>a.name===m);return x&&x.code||''};
 const lab=(m)=>m;
@@ -128,7 +142,7 @@ const CSV={
  use:()=>[['Date','Batch no.','Product','Material code','Material','Quantity used','Cost','Notes'],...S.use.map(u=>[u.date,u.batch,u.prod,mcode(u.mat),u.mat,n(u.qty),r2(n(u.qty)*avg(u.mat)),u.note])],
  stock:()=>[['Material code','Material','Unit','Purchased','Net adjustments','Used','In stock','Avg cost per unit','Stock value','Minimum stock'],...S.mats.filter(m=>m.name).map(m=>[m.code,m.name,m.unit,pq(m.name),aq(m.name),uq(m.name),stockOf(m.name),r2(avg(m.name)),r2(stockOf(m.name)*avg(m.name)),n(m.re)])],
  adj:()=>[['Date','Material code','Material','Adjustment','Quantity','Reason'],...S.adj.map(a=>[a.date,mcode(a.mat),a.mat,a.direction,n(a.qty),a.reason])],
- batch:()=>[['Batch no.','Product','Date','Prepared by','Material cost','Other costs','Total production cost','Output qty','Cost per unit'],...batches().map(b=>{const x=S.bx[b]||{},o=n(x.out),r=S.use.find(u=>u.batch===b);return [b,r.prod,bdate(b),x.preparedBy,r2(bmat(b)),n(x.other),r2(btot(b)),o,o?r2(btot(b)/o):'']})],
+ batch:()=>[['Batch no.','Product','Date','Prepared by','Material cost','Other costs','Total production cost','Output qty','Cost per unit'],...batches().map(b=>{const x=S.bx[b]||{},o=qTotal(b),r=S.use.find(u=>u.batch===b);return [b,r.prod,bdate(b),x.preparedBy,r2(bmat(b)),n(x.other),r2(btot(b)),o,o?r2(btot(b)/o):'']})],
  exp:()=>[['Date','Category','Description','Amount','Payment method','Paid by','Notes'],...S.exp.map(x=>[x.date,x.category,x.description,n(x.amount),x.payment,x.paidBy,x.note])],
  spend:()=>[['Person','Raw material purchases','Office expenses','Total spending'],...spendingByPerson().map(x=>[x.person,r2(x.purchases),r2(x.expenses),r2(x.total)])],
  month:()=>[['Month','Purchases','Material cost used','Office expenses'],...monthly().map(r=>[mlabel(r[0]),r2(r[1]),r2(r[2]),r2(r[3])])]
@@ -165,20 +179,80 @@ use(){return `<div class="sum"><div><b data-f="tu|">0.00</b><span>Total material
  exp(){return `<h2 style="margin-top:0">Office and administrative expenses</h2><p class="note">Track overheads separately from raw-material purchases and batch production costs.</p><button class="add" data-add="exp">＋ Add office expense</button>`+table(['Date','Category','Description','Amount (₹)','Payment method','Paid by','Notes',''],S.exp.map((x,i)=>({x,i})).reverse().map(({x,i})=>`<tr><td>${inp('exp',i,'date',x.date,'date')}</td><td>${sel('exp',i,'category',x.category,['Office rent','Electricity','Water','Internet','Phone / mobile','Stationery','Software / subscriptions','Professional fees','Bank charges','Office maintenance','Travel / conveyance','Other'],'category')}</td><td>${inp('exp',i,'description',x.description)}</td><td>${inp('exp',i,'amount',x.amount,'number')}</td><td>${sel('exp',i,'payment',x.payment,['Cash','UPI','Bank transfer','Debit / credit card','Other'],'payment method')}</td><td>${personSel('exp',i,'paidBy',x.paidBy)}</td><td>${inp('exp',i,'note',x.note)}</td>${del('exp',i)}</tr>`),'No office expenses recorded yet.')},
 people(){return `<h2 style="margin-top:0">Office people / staff</h2><p class="note">Add each person's name here. These names will be available in the Paid by and Prepared by fields.</p><button class="add" data-add="people">＋ Add person</button>`+table(['Name','Role / responsibility','Contact / notes',''],S.people.map((p,i)=>({p,i})).reverse().map(({p,i})=>`<tr><td>${inp('people',i,'name',p.name)}</td><td>${inp('people',i,'role',p.role)}</td><td>${inp('people',i,'note',p.note)}</td>${del('people',i)}</tr>`),'No people added yet. Add the people who handle purchases, production and office work.')},
 spend(){const rows=spendingByPerson();const totals=rows.reduce((a,x)=>[a[0]+x.purchases,a[1]+x.expenses,a[2]+x.total],[0,0,0]);return `<h2 style="margin-top:0">Spending by person</h2><p class="note">This report combines raw-material purchases and office expenses using the Paid by field. Entries without a person assigned appear under Unassigned. Batch production costs and stock adjustments are excluded.</p><div class="sum"><div><b>${f2(totals[0])}</b><span>Purchases (₹)</span></div><div><b>${f2(totals[1])}</b><span>Office expenses (₹)</span></div><div><b>${f2(totals[2])}</b><span>Total spending (₹)</span></div></div><div class="btns noprint"><button class="add" data-csv="spend">Export spending summary CSV</button></div>`+table(['Person','Raw material purchases (₹)','Office expenses (₹)','Total spending (₹)'],rows.map(x=>`<tr><td style="padding:8px"><b>${esc(x.person)}</b></td><td class="num">${f2(x.purchases)}</td><td class="num">${f2(x.expenses)}</td><td class="num"><b>${f2(x.total)}</b></td></tr>`).concat(rows.length?[`<tr><td style="padding:8px"><b>Grand total</b></td><td class="num"><b>${f2(totals[0])}</b></td><td class="num"><b>${f2(totals[1])}</b></td><td class="num"><b>${f2(totals[2])}</b></td></tr>`]:[]),'No spending records found. Record purchases and office expenses with a Paid by person to see the totals.')+`<h2>Transaction details</h2>`+table(['Date','Type','Description','Person','Amount (₹)'],S.pur.map(p=>({date:p.date,type:'Raw material purchase',description:p.mat,person:p.paidBy||'Unassigned',amount:purchaseTotal(p)})).concat(S.exp.map(x=>({date:x.date,type:'Office expense',description:[x.category,x.description].filter(Boolean).join(' – '),person:x.paidBy||'Unassigned',amount:n(x.amount)}))).sort((a,b)=>(b.date||'').localeCompare(a.date||'')).map(x=>`<tr><td>${esc(x.date)}</td><td>${esc(x.type)}</td><td>${esc(x.description)}</td><td>${esc(x.person)}</td><td class="num">${f2(x.amount)}</td></tr>`),'No purchase or office expense transactions recorded yet.')},
-batch(){const bs=batches();return table(['Batch no.','Product','Date','Prepared by','Material cost','Other costs','Total production cost','Output qty','Cost / unit'],bs.map(b=>{const r=S.use.filter(u=>u.batch===b),x=S.bx[b]||{};
-  return `<tr><td style="padding:8px"><b>${esc(b)}</b></td><td>${esc(r[0].prod)}</td><td>${esc(r.map(u=>u.date).filter(Boolean).sort()[0]||'')}</td><td>${personSel('bx',b,'preparedBy',x.preparedBy)}</td>${calc('bm',b)}<td>${inp('bx',b,'other',x.other,'number','placeholder="Labour, power…"')}</td>${calc('bt',b)}<td>${inp('bx',b,'out',x.out,'number')}</td>${calc('bu',b)}</tr>`}),'Batches appear here once you record usage with a batch number.')+`<p class="note">Material cost comes from the Usage tab. Add labour or overhead under Other costs and the quantity produced to get the cost per unit.</p>`}
+batch(){const bs=batches();return table(['Batch no.','Product','Date','Prepared by','Material cost','Other costs','Total production cost','Output qty','Cost / unit','OK pieces','Not OK pieces','Recovered (₹)','Net cost / OK piece (₹)'],bs.map(b=>{const r=S.use.filter(u=>u.batch===b),x=S.bx[b]||{};
+  return `<tr><td style="padding:8px"><b>${esc(b)}</b></td><td>${esc(r[0].prod)}</td><td>${esc(r.map(u=>u.date).filter(Boolean).sort()[0]||'')}</td><td>${personSel('bx',b,'preparedBy',x.preparedBy)}</td>${calc('bm',b)}<td>${inp('bx',b,'other',x.other,'number','placeholder="Labour, power…"')}</td>${calc('bt',b)}<td>${qData(b)?esc(qTotal(b)):inp('bx',b,'out',x.out,'number')}</td>${calc('bu',b)}<td class="num">${qData(b)?esc(qData(b).ok):'–'}</td><td class="num">${qData(b)?esc(qData(b).bad):'–'}</td><td class="num">${qData(b)?f2(qRecovery(b)):'–'}</td>${calc('qco',b)}</tr>`}),'Batches appear here once you record usage with a batch number.')+`<p class="note">Material cost comes from the Usage tab. Add labour or overhead under Other costs and the quantity produced to get the cost per unit. To record accepted and rejected soap pieces, open Quality Control; the recorded total then replaces the manual output quantity in calculations.</p>`}
 };
 
 const report=b=>{
-  const r=S.use.filter(u=>u.batch===b),x=S.bx[b]||{},o=n(x.out),t=btot(b);
+  const r=S.use.filter(u=>u.batch===b),x=S.bx[b]||{},o=qTotal(b),t=btot(b);
   const un=(S.prods.find(p=>p.name===r[0].prod)||{}).unit||'';
   const lines=r.map(u=>{const m=S.mats.find(a=>a.name===u.mat);return `<tr><td style="padding:8px">${esc(mcode(u.mat))}</td><td>${esc(u.mat)}</td><td class="num">${f2(u.qty)} ${esc(m?m.unit:'')}</td><td class="num">${f2(avg(u.mat))}</td><td class="num">${f2(n(u.qty)*avg(u.mat))}</td></tr>`});
   const sm=(l,v,b2)=>`<tr><td colspan="4" class="num">${b2?'<b>'+l+'</b>':l}</td><td class="num">${b2?'<b>'+v+'</b>':v}</td></tr>`;
-  return `<section class="rep"><h3>Batch ${esc(b)}</h3><p class="note">Product: ${esc(r[0].prod)||'not set'}. Date: ${esc(bdate(b))||'not set'}. Prepared by: ${esc(x.preparedBy)||'not assigned'}.</p>`+table(['Code','Material','Quantity used','Avg cost / unit','Cost'],lines.concat([sm('Material cost',f2(bmat(b))),sm('Other costs',f2(x.other)),sm('Total production cost',f2(t),1),sm('Output quantity'+(un?' ('+esc(un)+')':''),o?f2(o):'–'),sm('Cost per unit',o?f2(t/o):'–',1)]),'',false)+`</section>`};
+  return `<section class="rep"><h3>Batch ${esc(b)}</h3><p class="note">Product: ${esc(r[0].prod)||'not set'}. Date: ${esc(bdate(b))||'not set'}. Prepared by: ${esc(x.preparedBy)||'not assigned'}.</p>`+table(['Code','Material','Quantity used','Avg cost / unit','Cost'],lines.concat([sm('Material cost',f2(bmat(b))),sm('Other costs',f2(x.other)),sm('Total production cost',f2(t),1),sm('Output quantity'+(un?' ('+esc(un)+')':''),o?f2(o):'–'),sm('Cost per unit',o?f2(t/o):'–',1),...(qData(b)?[sm('OK pieces',esc(qData(b).ok)),sm('Not OK pieces',esc(qData(b).bad)),sm('Recovered from rejected pieces',f2(qRecovery(b))),sm('Net cost per OK piece',qCost(b),1)]:[])]),'',false)+`</section>`};
+let qb='',qe=-1;
+const qOption=(value,label,selected)=>`<option value="${esc(value)}" ${value===selected?'selected':''}>${esc(label)}</option>`;
+const qSelect=(id,values,value,placeholder)=>`<select id="${id}">${qOption('',placeholder,value)}${[...new Set([...values,...(value?[value]:[])])].map(x=>qOption(x,x,value)).join('')}</select>`;
+const qCell=v=>`<td>${esc(v)}</td>`;
+const qNum=v=>`<td class="num">${esc(v)}</td>`;
+const qSummary=(key)=>{const m=new Map();for(const b of qBatches()){const k=key(b),q=qData(b),x=m.get(k)||{ok:0,bad:0,pending:0,rec:0,cost:0};x.ok+=n(q.ok);x.bad+=n(q.bad);x.pending+=qPending(b);x.rec+=qRecovery(b);x.cost+=btot(b);m.set(k,x)}return [...m.entries()].sort((a,b)=>b[0].localeCompare(a[0]))};
+const qGroupTable=(title,rows)=>table([title,'Total','OK','Not OK','Rejection %','Pending','Recovered (₹)','Net cost / OK (₹)'],rows.map(([k,x])=>`<tr>${qCell(k)}${qNum(x.ok+x.bad)}${qNum(x.ok)}${qNum(x.bad)}${qNum(qRate(x.bad,x.ok+x.bad))}${qNum(x.pending)}${qNum(f2(x.rec))}${qNum(x.ok?f2((x.cost-x.rec)/x.ok):'–')}</tr>`),'No quality records yet.',false);
+CSV.quality=()=>[['Batch','Product','Date','OK pieces','Not OK pieces','Total pieces','Rejection reason','Quality notes','OK %','Rejection %','Pending pieces','Recovered (INR)','Production cost (INR)','Estimated gross rejection cost (INR)','Net cost per OK piece (INR)'],...qBatches().map(b=>{const q=qData(b);return [b,qProduct(b),bdate(b),q.ok,q.bad,qTotal(b),q.reason,q.note,qRate(n(q.ok),qTotal(b)),qRate(n(q.bad),qTotal(b)),qPending(b),r2(qRecovery(b)),r2(btot(b)),qTotal(b)?r2(btot(b)*n(q.bad)/qTotal(b)):0,n(q.ok)?r2(qNet(b)/n(q.ok)):'']})];
+CSV.qualityUse=()=>[['Batch','Product','Date','Purpose','Pieces','Amount recovered (INR)','Recipient','Handled by','Remarks'],...qBatches().flatMap(b=>qRows(b).map(u=>[b,qProduct(b),u.date,u.category,u.qty,u.amount,u.recipient,u.handledBy,u.note]).concat(qPending(b)>0?[[b,qProduct(b),'','Pending',qPending(b),0,'','','Not yet allocated']]:[]))];
+VIEWS.quality=()=>{
+ const bs=batches();if(!bs.includes(qb)){qb=bs[0]||'';qe=-1}
+ if(!bs.length)return '<h2>Quality Control</h2><p class="note">Record raw material usage with a batch number first. Then record OK and Not OK soap pieces here.</p>';
+ const q=qData(qb),u=qRows(qb)[qe]||{}, totals=qSummary(()=> 'All batches')[0]?.[1]||{ok:0,bad:0,pending:0,rec:0};
+ const catRows=qCategories.map(c=>[c,qRows(qb).filter(x=>x.category===c).reduce((a,x)=>a+n(x.qty),0),qRows(qb).filter(x=>x.category===c).reduce((a,x)=>a+n(x.amount),0)]).filter(r=>r[1]>0);if(qPending(qb)>0)catRows.push(['Pending',qPending(qb),0]);
+ return `<h2 style="margin-top:0">Quality Control</h2><div class="sum"><div><b>${totals.ok}</b><span>OK pieces · all recorded batches</span></div><div><b>${totals.bad}</b><span>Not OK pieces</span></div><div><b>${qRate(totals.bad,totals.ok+totals.bad)}</b><span>Rejection rate</span></div><div><b>${totals.pending}</b><span>Pending pieces</span></div><div><b>₹${f2(totals.rec)}</b><span>Recovered amount</span></div></div>
+ <label style="max-width:420px">Select batch<select id="qBatch">${bs.map(b=>qOption(b,b+' — '+qProduct(b),qb)).join('')}</select></label>
+ <p class="note">Product: ${esc(qProduct(qb))} · Batch date: ${esc(bdate(qb))||'Not set'} · Previous output quantity: ${esc((S.bx[qb]||{}).out||'Not recorded')}</p>
+ <h2>Record batch quality</h2><form id="qForm"><div class="card"><label>OK pieces<input id="qOk" type="number" min="0" step="1" required value="${esc(q?.ok??'')}"></label><label>Not OK pieces<input id="qBad" type="number" min="0" step="1" required value="${esc(q?.bad??'')}"></label><label>Rejection reason${qSelect('qReason',qReasons,q?.reason,'Select reason')}</label><label>Quality notes<input id="qNote" value="${esc(q?.note||'')}" placeholder="Optional details"></label></div><button class="add" type="submit">Save quality counts</button> ${q?'<button class="add alt" type="button" id="qClear">Clear quality counts</button>':''}</form>
+ ${q?`<div class="sum" style="margin-top:12px"><div><b>${qTotal(qb)}</b><span>Total produced</span></div><div><b>${qRate(n(q.ok),qTotal(qb))}</b><span>OK rate</span></div><div><b>${qRate(n(q.bad),qTotal(qb))}</b><span>Rejection rate</span></div><div><b>₹${f2(btot(qb))}</b><span>Production cost</span></div><div><b>${qTotal(qb)?'₹'+f2(btot(qb)/qTotal(qb)):'–'}</b><span>Cost per produced piece</span></div><div><b>${n(q.ok)?'₹'+f2(btot(qb)/n(q.ok)):'–'}</b><span>Gross cost per OK piece</span></div><div><b>₹${f2(qTotal(qb)?btot(qb)*n(q.bad)/qTotal(qb):0)}</b><span>Estimated gross rejection cost</span></div><div><b>₹${f2(qRecovery(qb))}</b><span>Recovered</span></div><div><b>${n(q.ok)?'₹'+qCost(qb):'–'}</b><span>Net cost per OK piece</span></div></div>
+ <h2>Rejected pieces utilisation</h2><p class="note">Rejected: ${esc(q.bad)} · Allocated: ${qSum(qb)} · Pending: ${qPending(qb)}. Pending is calculated automatically. Only pieces confirmed safe for use should be sold, gifted or distributed.</p>
+ <form id="qUtilForm"><div class="card"><label>Date<input id="quDate" type="date" required value="${esc(u.date||today())}"></label><label>Purpose${qSelect('quCategory',qCategories,u.category,'Select purpose')}</label><label>Pieces<input id="quQty" type="number" min="1" step="1" required value="${esc(u.qty??'')}" max="${qPending(qb)+n(u.qty)}"></label><label>Amount recovered (₹)<input id="quAmount" type="number" min="0" step="0.01" required value="${esc(u.amount??0)}"></label><label>Recipient / customer<input id="quRecipient" value="${esc(u.recipient||'')}"></label><label>Handled by${qSelect('quHandled',peopleNames(),u.handledBy,'Select person')}</label><label>Remarks<input id="quNote" value="${esc(u.note||'')}"></label></div><button type="submit" class="add">${qe>=0?'Save changes':'＋ Record utilisation'}</button> ${qe>=0?'<button type="button" class="add alt" id="qCancel">Cancel edit</button>':''}</form>
+ ${table(['Date','Purpose','Pieces','Recovered (₹)','Recipient','Handled by','Remarks','Actions'],qRows(qb).map((x,i)=>({x,i})).reverse().map(({x,i})=>`<tr>${qCell(x.date)}${qCell(x.category)}${qNum(x.qty)}${qNum(f2(x.amount))}${qCell(x.recipient)}${qCell(x.handledBy)}${qCell(x.note)}<td><button type="button" class="x" data-qedit="${i}">Edit</button><button type="button" class="x" data-qdelete="${i}" aria-label="Delete utilisation">✕</button></td></tr>`),'No rejected pieces allocated yet.')}
+ <h3>Utilisation by category</h3>${table(['Purpose','Pieces','Recovered (₹)'],catRows.map(r=>`<tr>${qCell(r[0])}${qNum(r[1])}${qNum(f2(r[2]))}</tr>`),'No rejected pieces.',false)}`:'<p class="note">Save quality counts to enable the rejected pieces log.</p>'}
+ <h2>Batch quality summary</h2>${table(['Batch','Product','Date','Total','OK','Not OK','Rejection %','Reason','Pending','Recovered (₹)','Net cost / OK (₹)'],qBatches().slice().reverse().map(b=>{const x=qData(b);return `<tr>${qCell(b)}${qCell(qProduct(b))}${qCell(bdate(b))}${qNum(qTotal(b))}${qNum(x.ok)}${qNum(x.bad)}${qNum(qRate(n(x.bad),qTotal(b)))}${qCell(x.reason)}${qNum(qPending(b))}${qNum(f2(qRecovery(b)))}${qNum(qCost(b))}</tr>` }),'No quality records yet.',false)}
+ <h2>Rejected pieces by category — all batches</h2>${table(['Purpose','Pieces','Recovered (₹)'],[...qCategories,'Pending'].map(c=>{const entries=qBatches().flatMap(qRows).filter(x=>x.category===c);return [c,c==='Pending'?totals.pending:entries.reduce((a,x)=>a+n(x.qty),0),entries.reduce((a,x)=>a+n(x.amount),0)]}).filter(r=>r[1]>0).map(r=>`<tr>${qCell(r[0])}${qNum(r[1])}${qNum(f2(r[2]))}</tr>`),'No rejected pieces recorded.',false)}
+ <h2>Product-wise quality</h2>${qGroupTable('Product',qSummary(qProduct))}
+ <h2>Monthly quality (batch date)</h2>${qGroupTable('Month',qSummary(b=>mon(bdate(b))).map(([k,x])=>[mlabel(k),x]))}
+ <div class="btns" style="margin-top:12px"><button class="add" data-csv="quality">Export quality CSV</button><button class="add" data-csv="qualityUse">Export utilisation CSV</button></div><p id="xm" class="note"></p>
+ <p class="note">Net cost per OK piece = (production cost − recovered amount) ÷ OK pieces. Non-cash utilisation is tracked by quantity only. These records do not alter purchases, raw material stock or office spending.</p>`;
+};
+const qVal=id=>document.getElementById(id).value;
+const qWhole=v=>v!==''&&Number.isSafeInteger(Number(v))&&Number(v)>=0;
+document.addEventListener('change',e=>{if(e.target.id==='qBatch'){qb=e.target.value;qe=-1;render()}});
+document.addEventListener('submit',e=>{
+ if(!['qForm','qUtilForm'].includes(e.target.id))return;e.preventDefault();
+ if(!batches().includes(qb))return;
+ if(e.target.id==='qForm'){
+  const ok=qVal('qOk'),bad=qVal('qBad'),reason=qVal('qReason');
+  if(!qWhole(ok)||!qWhole(bad)||!Number.isSafeInteger(Number(ok)+Number(bad))||Number(ok)+Number(bad)<=0){alert('Enter valid whole-piece counts with at least one total piece.');return}
+  if(Number(bad)<qSum(qb)){alert('Not OK count cannot be below the number already allocated. Edit the utilisation records first.');return}
+  if(Number(bad)>0&&!reason){alert('Select a rejection reason.');return}
+  const old=Object.hasOwn(S.bx,qb)?S.bx[qb]:{};Object.defineProperty(S.bx,qb,{value:{...old,quality:{ok:Number(ok),bad:Number(bad),reason:Number(bad)?reason:'',note:qVal('qNote'),util:qRows(qb)}},enumerable:true,writable:true,configurable:true});qe=-1;
+ }else{
+  const q=qData(qb);if(!q)return;
+  const qty=qVal('quQty'),amount=qVal('quAmount'),category=qVal('quCategory'),date=qVal('quDate');
+  if(!qWhole(qty)||Number(qty)<=0||Number(qty)>qPending(qb)+n(qRows(qb)[qe]?.qty)){alert('Enter a whole-piece quantity within the remaining rejected pieces.');return}
+  if(!qCategories.includes(category)||!date||amount===''||!Number.isFinite(Number(amount))||Number(amount)<0){alert('Enter a date, purpose and valid recovery amount.');return}
+  const entry={date,category,qty:Number(qty),amount:r2(Number(amount)),recipient:qVal('quRecipient'),handledBy:qVal('quHandled'),note:qVal('quNote')};
+  if(qe>=0&&qe<qRows(qb).length)q.util[qe]=entry;else q.util.push(entry);qe=-1;
+ }
+ save();render();
+});
+document.addEventListener('click',e=>{
+ const t=e.target.closest('#qClear,#qCancel,[data-qedit],[data-qdelete]');if(!t)return;
+ if(t.id==='qClear'){if(qRows(qb).length){alert('Delete utilisation entries before clearing quality counts.');return}if(!confirm('Clear quality counts for this batch? The original output quantity will be restored.'))return;delete S.bx[qb].quality;qe=-1;save();render();return}
+ if(t.id==='qCancel'){qe=-1;render();return}
+ if(t.hasAttribute('data-qedit')){qe=Number(t.dataset.qedit);render();document.getElementById('quDate')?.focus();return}
+ if(t.hasAttribute('data-qdelete')&&confirm('Delete this utilisation entry? Its pieces will return to Pending.')){qRows(qb).splice(Number(t.dataset.qdelete),1);qe=-1;save();render()}
+});
+
 VIEWS.rep=()=>{
   const bs=batches();if(rb&&!bs.includes(rb))rb='';
   const list=rb?[rb]:bs,mr=monthly(),mt=mr.reduce((a,r)=>[a[0]+r[1],a[1]+r[2],a[2]+r[3]],[0,0,0]);
-  const ex=[['pur','Purchases'],['adj','Stock adjustments'],['use','Usage'],['stock','Current stock'],['batch','Batch costs'],['exp','Office expenses'],['month','Monthly totals'],['backup','Backup (JSON)']];
+  const ex=[['pur','Purchases'],['adj','Stock adjustments'],['use','Usage'],['stock','Current stock'],['batch','Batch costs'],['quality','Quality summary'],['qualityUse','Rejected pieces utilisation'],['exp','Office expenses'],['month','Monthly totals'],['backup','Backup (JSON)']];
   const mrows=mr.map(r=>`<tr><td style="padding:8px">${esc(mlabel(r[0]))}</td><td class="num">${f2(r[1])}</td><td class="num">${f2(r[2])}</td><td class="num">${f2(r[3])}</td></tr>`);
   if(mr.length)mrows.push(`<tr><td style="padding:8px"><b>Total</b></td><td class="num"><b>${f2(mt[0])}</b></td><td class="num"><b>${f2(mt[1])}</b></td><td class="num"><b>${f2(mt[2])}</b></td></tr>`);
   return `<div class="noprint"><h2 style="margin-top:0">Export to CSV</h2><div class="btns">${ex.map(x=>`<button class="add" data-csv="${x[0]}">${x[1]}</button>`).join('')}</div><div style="margin-top:10px"><button class="add" data-print="1">Print report</button> <label class="add rl">Restore backup<input type="file" id="rs" accept=".json,application/json" hidden></label></div><p class="note" id="xm"></p></div>`+
@@ -188,12 +262,13 @@ VIEWS.rep=()=>{
 };
 function recalc(){
   document.querySelectorAll('[data-f]').forEach(e=>{
-    const [f,x]=e.dataset.f.split('|');let v='';
+    const cut=e.dataset.f.indexOf('|'),f=e.dataset.f.slice(0,cut),x=e.dataset.f.slice(cut+1);let v='';
     if(f==='pr'){const p=S.pur[x];v=n(p.qty)>0?f2(purchaseRate(p)):'–'}
     else if(f==='uc'){const u=S.use[x];v=f2(n(u.qty)*avg(u.mat))}
     else if(f==='bm')v=f2(bmat(x));
     else if(f==='bt')v=f2(btot(x));
-    else if(f==='bu'){const o=n((S.bx[x]||{}).out);v=o?f2(btot(x)/o):'–'}
+    else if(f==='bu'){const o=qTotal(x);v=o?f2(btot(x)/o):'–'}
+    else if(f==='qco')v=qCost(x);
     else if(f==='tp')v=f2(S.pur.reduce((a,p)=>a+purchaseTotal(p),0));
     else if(f==='tu')v=f2(S.use.reduce((a,u)=>a+n(u.qty)*avg(u.mat),0));
     else if(f==='bd'){const k=low().length;v=k?' ⚠ '+k:''}
@@ -264,6 +339,7 @@ document.addEventListener('click',e=>{
     const row=t.closest('tr');
     const label=row?[...row.cells].slice(0,-1).map(c=>c.innerText.trim()).filter(Boolean).slice(0,3).join(' · '):'this entry';
     if(!window.confirm(`Are you sure you want to delete ${label||'this entry'}? This cannot be undone.`))return;
+    if(t.dataset.del==='use'){const u=S.use[+t.dataset.i];if(qData(u.batch)&&S.use.filter(z=>z.batch===u.batch).length===1){alert('Clear quality records for this batch before deleting its last usage row.');return}}
     S[t.dataset.del].splice(+t.dataset.i,1);
   }
   render();save();
@@ -278,10 +354,11 @@ document.addEventListener('input',e=>{lastEdit=Date.now();
   else if(a==='bx'){const b=el.dataset.i;S.bx[b]=S.bx[b]||{};S.bx[b][el.dataset.k]=el.value}
   else if(el.dataset.k==='mcode'){const r=S[a][+el.dataset.i],m=S.mats.find(x=>x.code===el.value);r.mat=m?m.name:'';const ms=el.closest('tr').querySelector('[data-k="mat"]');if(ms)ms.value=r.mat}
   else{const r=S[a][+el.dataset.i],k=el.dataset.k;
+    if(a==='use'&&k==='batch'&&r.batch!==el.value&&qData(r.batch)&&S.use.filter(z=>z.batch===r.batch).length===1){el.value=r.batch;alert('Clear quality records before renaming the last usage row of this batch.');return}
     if(k==='name'&&r.name){const o=r.name,v=el.value;
       if(a==='mats')S.pur.concat(S.use).forEach(x=>{if(x.mat===o)x.mat=v});
       else if(a==='prods')S.use.forEach(x=>{if(x.prod===o)x.prod=v});
-      else if(a==='people'){S.pur.forEach(x=>{if(x.paidBy===o)x.paidBy=v});S.exp.forEach(x=>{if(x.paidBy===o)x.paidBy=v});Object.values(S.bx).forEach(x=>{if(x.preparedBy===o)x.preparedBy=v})}}
+      else if(a==='people'){S.pur.forEach(x=>{if(x.paidBy===o)x.paidBy=v});S.exp.forEach(x=>{if(x.paidBy===o)x.paidBy=v});Object.values(S.bx).forEach(x=>{if(x.preparedBy===o)x.preparedBy=v;for(const u of x.quality?.util||[])if(u.handledBy===o)u.handledBy=v})}}
     r[k]=el.value;if(k==='mat'){const cs=el.closest('tr').querySelector('[data-k="mcode"]');if(cs)cs.value=mcode(el.value)}}
   recalc();save();
 });
