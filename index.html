@@ -189,7 +189,7 @@ const report=b=>{
   const lines=r.map(u=>{const m=S.mats.find(a=>a.name===u.mat);return `<tr><td style="padding:8px">${esc(mcode(u.mat))}</td><td>${esc(u.mat)}</td><td class="num">${f2(u.qty)} ${esc(m?m.unit:'')}</td><td class="num">${f2(avg(u.mat))}</td><td class="num">${f2(n(u.qty)*avg(u.mat))}</td></tr>`});
   const sm=(l,v,b2)=>`<tr><td colspan="4" class="num">${b2?'<b>'+l+'</b>':l}</td><td class="num">${b2?'<b>'+v+'</b>':v}</td></tr>`;
   return `<section class="rep"><h3>Batch ${esc(b)}</h3><p class="note">Product: ${esc(r[0].prod)||'not set'}. Date: ${esc(bdate(b))||'not set'}. Prepared by: ${esc(x.preparedBy)||'not assigned'}.</p>`+table(['Code','Material','Quantity used','Avg cost / unit','Cost'],lines.concat([sm('Material cost',f2(bmat(b))),sm('Other costs',f2(x.other)),sm('Total production cost',f2(t),1),sm('Output quantity'+(un?' ('+esc(un)+')':''),o?f2(o):'–'),sm('Cost per unit',o?f2(t/o):'–',1),...(qData(b)?[sm('OK pieces',esc(qData(b).ok)),sm('Not OK pieces',esc(qData(b).bad)),sm('Recovered from rejected pieces',f2(qRecovery(b))),sm('Net cost per OK piece',qCost(b),1)]:[])]),'',false)+`</section>`};
-let qb='',qe=-1;
+let qb='',qub='',qe=-1;
 const qOption=(value,label,selected)=>`<option value="${esc(value)}" ${value===selected?'selected':''}>${esc(label)}</option>`;
 const qSelect=(id,values,value,placeholder)=>`<select id="${id}">${qOption('',placeholder,value)}${[...new Set([...values,...(value?[value]:[])])].map(x=>qOption(x,x,value)).join('')}</select>`;
 const qCell=v=>`<td>${esc(v)}</td>`;
@@ -201,16 +201,18 @@ CSV.qualityUse=()=>[['Batch','Product','Date','Purpose','Pieces','Amount recover
 VIEWS.quality=()=>{
  const bs=batches();if(!bs.includes(qb)){qb=bs[0]||'';qe=-1}
  if(!bs.length)return '<h2>Quality Control</h2><p class="note">Record raw material usage with a batch number first. Then record OK and Not OK soap pieces here.</p>';
- const q=qData(qb),u=qRows(qb)[qe]||{}, totals=qSummary(()=> 'All batches')[0]?.[1]||{ok:0,bad:0,pending:0,rec:0};
- const catRows=qCategories.map(c=>[c,qRows(qb).filter(x=>x.category===c).reduce((a,x)=>a+n(x.qty),0),qRows(qb).filter(x=>x.category===c).reduce((a,x)=>a+n(x.amount),0)]).filter(r=>r[1]>0);if(qPending(qb)>0)catRows.push(['Pending',qPending(qb),0]);
+ const eligible=qBatches();if(!eligible.includes(qub)){qub=eligible.includes(qb)?qb:eligible[0]||'';qe=-1}
+ const q=qData(qb),uq=qData(qub),u=qRows(qub)[qe]||{}, totals=qSummary(()=> 'All batches')[0]?.[1]||{ok:0,bad:0,pending:0,rec:0};
+ const catRows=qCategories.map(c=>[c,qRows(qub).filter(x=>x.category===c).reduce((a,x)=>a+n(x.qty),0),qRows(qub).filter(x=>x.category===c).reduce((a,x)=>a+n(x.amount),0)]).filter(r=>r[1]>0);if(qPending(qub)>0)catRows.push(['Pending',qPending(qub),0]);
  return `<h2 style="margin-top:0">Quality Control</h2><div class="sum"><div><b>${totals.ok}</b><span>OK pieces · all recorded batches</span></div><div><b>${totals.bad}</b><span>Not OK pieces</span></div><div><b>${qRate(totals.bad,totals.ok+totals.bad)}</b><span>Rejection rate</span></div><div><b>${totals.pending}</b><span>Pending pieces</span></div><div><b>₹${f2(totals.rec)}</b><span>Recovered amount</span></div></div>
  <label style="max-width:420px">Select batch<select id="qBatch">${bs.map(b=>qOption(b,b+' — '+qProduct(b),qb)).join('')}</select></label>
  <p class="note">Product: ${esc(qProduct(qb))} · Batch date: ${esc(bdate(qb))||'Not set'} · Previous output quantity: ${esc((S.bx[qb]||{}).out||'Not recorded')}</p>
  <h2>Record batch quality</h2><form id="qForm"><div class="card"><label>OK pieces<input id="qOk" type="number" min="0" step="1" required value="${esc(q?.ok??'')}"></label><label>Not OK pieces<input id="qBad" type="number" min="0" step="1" required value="${esc(q?.bad??'')}"></label><label>Rejection reason${qSelect('qReason',qReasons,q?.reason,'Select reason')}</label><label>Quality notes<input id="qNote" value="${esc(q?.note||'')}" placeholder="Optional details"></label></div><button class="add" type="submit">Save quality counts</button> ${q?'<button class="add alt" type="button" id="qClear">Clear quality counts</button>':''}</form>
- ${q?`<div class="sum" style="margin-top:12px"><div><b>${qTotal(qb)}</b><span>Total produced</span></div><div><b>${qRate(n(q.ok),qTotal(qb))}</b><span>OK rate</span></div><div><b>${qRate(n(q.bad),qTotal(qb))}</b><span>Rejection rate</span></div><div><b>₹${f2(btot(qb))}</b><span>Production cost</span></div><div><b>${qTotal(qb)?'₹'+f2(btot(qb)/qTotal(qb)):'–'}</b><span>Cost per produced piece</span></div><div><b>${n(q.ok)?'₹'+f2(btot(qb)/n(q.ok)):'–'}</b><span>Gross cost per OK piece</span></div><div><b>₹${f2(qTotal(qb)?btot(qb)*n(q.bad)/qTotal(qb):0)}</b><span>Estimated gross rejection cost</span></div><div><b>₹${f2(qRecovery(qb))}</b><span>Recovered</span></div><div><b>${n(q.ok)?'₹'+qCost(qb):'–'}</b><span>Net cost per OK piece</span></div></div>
- <h2>Rejected pieces utilisation</h2><p class="note">Rejected: ${esc(q.bad)} · Allocated: ${qSum(qb)} · Pending: ${qPending(qb)}. Pending is calculated automatically. Only pieces confirmed safe for use should be sold, gifted or distributed.</p>
- <form id="qUtilForm"><div class="card"><label>Date<input id="quDate" type="date" required value="${esc(u.date||today())}"></label><label>Purpose${qSelect('quCategory',qCategories,u.category,'Select purpose')}</label><label>Pieces<input id="quQty" type="number" min="1" step="1" required value="${esc(u.qty??'')}" max="${qPending(qb)+n(u.qty)}"></label><label>Amount recovered (₹)<input id="quAmount" type="number" min="0" step="0.01" required value="${esc(u.amount??0)}"></label><label>Recipient / customer<input id="quRecipient" value="${esc(u.recipient||'')}"></label><label>Handled by${qSelect('quHandled',peopleNames(),u.handledBy,'Select person')}</label><label>Remarks<input id="quNote" value="${esc(u.note||'')}"></label></div><button type="submit" class="add">${qe>=0?'Save changes':'＋ Record utilisation'}</button> ${qe>=0?'<button type="button" class="add alt" id="qCancel">Cancel edit</button>':''}</form>
- ${table(['Date','Purpose','Pieces','Recovered (₹)','Recipient','Handled by','Remarks','Actions'],qRows(qb).map((x,i)=>({x,i})).reverse().map(({x,i})=>`<tr>${qCell(x.date)}${qCell(x.category)}${qNum(x.qty)}${qNum(f2(x.amount))}${qCell(x.recipient)}${qCell(x.handledBy)}${qCell(x.note)}<td><button type="button" class="x" data-qedit="${i}">Edit</button><button type="button" class="x" data-qdelete="${i}" aria-label="Delete utilisation">✕</button></td></tr>`),'No rejected pieces allocated yet.')}
+ ${q?`<div class="sum" style="margin-top:12px"><div><b>${qTotal(qb)}</b><span>Total produced</span></div><div><b>${qRate(n(q.ok),qTotal(qb))}</b><span>OK rate</span></div><div><b>${qRate(n(q.bad),qTotal(qb))}</b><span>Rejection rate</span></div><div><b>₹${f2(btot(qb))}</b><span>Production cost</span></div><div><b>${qTotal(qb)?'₹'+f2(btot(qb)/qTotal(qb)):'–'}</b><span>Cost per produced piece</span></div><div><b>${n(q.ok)?'₹'+f2(btot(qb)/n(q.ok)):'–'}</b><span>Gross cost per OK piece</span></div><div><b>₹${f2(qTotal(qb)?btot(qb)*n(q.bad)/qTotal(qb):0)}</b><span>Estimated gross rejection cost</span></div><div><b>₹${f2(qRecovery(qb))}</b><span>Recovered</span></div><div><b>${n(q.ok)?'₹'+qCost(qb):'–'}</b><span>Net cost per OK piece</span></div></div>`:''}
+ <h2>Rejected pieces utilisation</h2>
+ ${uq?`<p class="note">Batch: <b>${esc(qub)}</b> · Rejected: ${esc(uq.bad)} · Allocated: ${qSum(qub)} · Pending: ${qPending(qub)}. Pending is calculated automatically. Only pieces confirmed safe for use should be sold, gifted or distributed.</p>
+ <form id="qUtilForm"><div class="card"><label>Batch number<select id="quBatch" required ${qe>=0?'disabled':''}>${eligible.map(b=>qOption(b,b+' — '+qProduct(b)+' ('+qPending(b)+' pending)',qub)).join('')}</select></label><label>Date<input id="quDate" type="date" required value="${esc(u.date||today())}"></label><label>Purpose${qSelect('quCategory',qCategories,u.category,'Select purpose')}</label><label>Pieces<input id="quQty" type="number" min="1" step="1" required value="${esc(u.qty??'')}" max="${qPending(qub)+n(u.qty)}"></label><label>Amount recovered (₹)<input id="quAmount" type="number" min="0" step="0.01" required value="${esc(u.amount??0)}"></label><label>Recipient / customer<input id="quRecipient" value="${esc(u.recipient||'')}"></label><label>Handled by${qSelect('quHandled',peopleNames(),u.handledBy,'Select person')}</label><label>Remarks<input id="quNote" value="${esc(u.note||'')}"></label></div><button type="submit" class="add">${qe>=0?'Save changes':'＋ Record utilisation'}</button> ${qe>=0?'<button type="button" class="add alt" id="qCancel">Cancel edit</button>':''}</form>
+ ${table(['Batch number','Date','Purpose','Pieces','Recovered (₹)','Recipient','Handled by','Remarks','Actions'],qRows(qub).map((x,i)=>({x,i})).reverse().map(({x,i})=>`<tr>${qCell(qub)}${qCell(x.date)}${qCell(x.category)}${qNum(x.qty)}${qNum(f2(x.amount))}${qCell(x.recipient)}${qCell(x.handledBy)}${qCell(x.note)}<td><button type="button" class="x" data-qedit="${i}">Edit</button><button type="button" class="x" data-qdelete="${i}" aria-label="Delete utilisation">✕</button></td></tr>`),'No rejected pieces allocated yet.')}
  <h3>Utilisation by category</h3>${table(['Purpose','Pieces','Recovered (₹)'],catRows.map(r=>`<tr>${qCell(r[0])}${qNum(r[1])}${qNum(f2(r[2]))}</tr>`),'No rejected pieces.',false)}`:'<p class="note">Save quality counts to enable the rejected pieces log.</p>'}
  <h2>Batch quality summary</h2>${table(['Batch','Product','Date','Total','OK','Not OK','Rejection %','Reason','Pending','Recovered (₹)','Net cost / OK (₹)'],qBatches().slice().reverse().map(b=>{const x=qData(b);return `<tr>${qCell(b)}${qCell(qProduct(b))}${qCell(bdate(b))}${qNum(qTotal(b))}${qNum(x.ok)}${qNum(x.bad)}${qNum(qRate(n(x.bad),qTotal(b)))}${qCell(x.reason)}${qNum(qPending(b))}${qNum(f2(qRecovery(b)))}${qNum(qCost(b))}</tr>` }),'No quality records yet.',false)}
  <h2>Rejected pieces by category — all batches</h2>${table(['Purpose','Pieces','Recovered (₹)'],[...qCategories,'Pending'].map(c=>{const entries=qBatches().flatMap(qRows).filter(x=>x.category===c);return [c,c==='Pending'?totals.pending:entries.reduce((a,x)=>a+n(x.qty),0),entries.reduce((a,x)=>a+n(x.amount),0)]}).filter(r=>r[1]>0).map(r=>`<tr>${qCell(r[0])}${qNum(r[1])}${qNum(f2(r[2]))}</tr>`),'No rejected pieces recorded.',false)}
@@ -221,7 +223,17 @@ VIEWS.quality=()=>{
 };
 const qVal=id=>document.getElementById(id).value;
 const qWhole=v=>v!==''&&Number.isSafeInteger(Number(v))&&Number(v)>=0;
-document.addEventListener('change',e=>{if(e.target.id==='qBatch'){qb=e.target.value;qe=-1;render()}});
+document.addEventListener('change',e=>{
+ if(e.target.id==='qBatch'){qb=e.target.value;if(qData(qb))qub=qb;qe=-1;render()}
+ if(e.target.id==='quBatch'){
+  if(qe>=0||!qBatches().includes(e.target.value))return;
+  const ids=['quDate','quCategory','quQty','quAmount','quRecipient','quHandled','quNote','qOk','qBad','qReason','qNote'];
+  const draft=ids.map(id=>[id,document.getElementById(id)?.value]);
+  qub=e.target.value;qe=-1;render();
+  for(const [id,value] of draft){const el=document.getElementById(id);if(el&&value!==undefined)el.value=value}
+  document.getElementById('quBatch')?.focus();
+ }
+});
 document.addEventListener('submit',e=>{
  if(!['qForm','qUtilForm'].includes(e.target.id))return;e.preventDefault();
  if(!batches().includes(qb))return;
@@ -230,14 +242,15 @@ document.addEventListener('submit',e=>{
   if(!qWhole(ok)||!qWhole(bad)||!Number.isSafeInteger(Number(ok)+Number(bad))||Number(ok)+Number(bad)<=0){alert('Enter valid whole-piece counts with at least one total piece.');return}
   if(Number(bad)<qSum(qb)){alert('Not OK count cannot be below the number already allocated. Edit the utilisation records first.');return}
   if(Number(bad)>0&&!reason){alert('Select a rejection reason.');return}
-  const old=Object.hasOwn(S.bx,qb)?S.bx[qb]:{};Object.defineProperty(S.bx,qb,{value:{...old,quality:{ok:Number(ok),bad:Number(bad),reason:Number(bad)?reason:'',note:qVal('qNote'),util:qRows(qb)}},enumerable:true,writable:true,configurable:true});qe=-1;
+  const old=Object.hasOwn(S.bx,qb)?S.bx[qb]:{};Object.defineProperty(S.bx,qb,{value:{...old,quality:{ok:Number(ok),bad:Number(bad),reason:Number(bad)?reason:'',note:qVal('qNote'),util:qRows(qb)}},enumerable:true,writable:true,configurable:true});qub=qb;qe=-1;
  }else{
-  const q=qData(qb);if(!q)return;
+  const b=qVal('quBatch');if(b!==qub||!qBatches().includes(b)){alert('Select a batch with recorded quality counts.');return}
+  const q=qData(b);if(!q)return;
   const qty=qVal('quQty'),amount=qVal('quAmount'),category=qVal('quCategory'),date=qVal('quDate');
-  if(!qWhole(qty)||Number(qty)<=0||Number(qty)>qPending(qb)+n(qRows(qb)[qe]?.qty)){alert('Enter a whole-piece quantity within the remaining rejected pieces.');return}
+  if(!qWhole(qty)||Number(qty)<=0||Number(qty)>qPending(b)+n(qRows(b)[qe]?.qty)){alert('Enter a whole-piece quantity within the remaining rejected pieces.');return}
   if(!qCategories.includes(category)||!date||amount===''||!Number.isFinite(Number(amount))||Number(amount)<0){alert('Enter a date, purpose and valid recovery amount.');return}
   const entry={date,category,qty:Number(qty),amount:r2(Number(amount)),recipient:qVal('quRecipient'),handledBy:qVal('quHandled'),note:qVal('quNote')};
-  if(qe>=0&&qe<qRows(qb).length)q.util[qe]=entry;else q.util.push(entry);qe=-1;
+  if(qe>=0&&qe<qRows(b).length)q.util[qe]=entry;else q.util.push(entry);qe=-1;
  }
  save();render();
 });
@@ -246,7 +259,7 @@ document.addEventListener('click',e=>{
  if(t.id==='qClear'){if(qRows(qb).length){alert('Delete utilisation entries before clearing quality counts.');return}if(!confirm('Clear quality counts for this batch? The original output quantity will be restored.'))return;delete S.bx[qb].quality;qe=-1;save();render();return}
  if(t.id==='qCancel'){qe=-1;render();return}
  if(t.hasAttribute('data-qedit')){qe=Number(t.dataset.qedit);render();document.getElementById('quDate')?.focus();return}
- if(t.hasAttribute('data-qdelete')&&confirm('Delete this utilisation entry? Its pieces will return to Pending.')){qRows(qb).splice(Number(t.dataset.qdelete),1);qe=-1;save();render()}
+ if(t.hasAttribute('data-qdelete')&&confirm('Delete this utilisation entry? Its pieces will return to Pending.')){qRows(qub).splice(Number(t.dataset.qdelete),1);qe=-1;save();render()}
 });
 
 VIEWS.rep=()=>{
